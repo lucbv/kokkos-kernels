@@ -91,6 +91,7 @@ gen_blas_eti(Blas1_rot            rot)
 gen_blas_eti(Blas1_rotg           rotg)
 gen_blas_eti(Blas1_swap           swap)
 gen_blas_eti(Blas2_gemv           gemv)
+gen_blas_eti(Blas2_symv           symv)
 gen_blas_eti(Blas2_ger            ger)
 gen_blas_eti(Blas2_syr            syr)
 gen_blas_eti(Blas2_syr2           syr2)
@@ -112,4 +113,5 @@ kokkoskernels_generate_eti(Blas1_rotmg rotmg
   HEADER_LIST ETI_HEADERS
   SOURCE_LIST SOURCES
   TYPE_LISTS  REAL_FLOATS LAYOUTS EXEC_SPACES
+  TYPE_LISTS  FLOATS LAYOUTS DEVICES
 )
