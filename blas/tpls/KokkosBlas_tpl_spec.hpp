@@ -101,6 +101,16 @@ inline cublasSideMode_t side_mode_kk_to_cublas(const char kkMode[]) {
   return side;
 }
 
+/// \brief This function converts KK uplo mode to cuBLAS uplo mode
+inline cublasFillMode_t fill_mode_kk_to_cublas(const char kkMode[]) {
+  cublasFillMode_t uplo;
+  if ((kkMode[0] == 'U') || (kkMode[0] == 'u'))
+    uplo = CUBLAS_FILL_MODE_UPPER;
+  else if ((kkMode[0] == 'L') || (kkMode[0] == 'l'))
+    uplo = CUBLAS_FILL_MODE_LOWER;
+  return uplo;
+}
+
 }  // namespace Impl
 }  // namespace KokkosBlas
 #endif  // KOKKOSKERNELS_ENABLE_TPL_CUBLAS
@@ -208,6 +218,17 @@ inline rocblas_side side_mode_kk_to_rocblas(const char kkSide[]) {
     side = rocblas_side_both;
   }
   return side;
+}
+
+/// \brief This function converts KK uplo mode to cuBLAS uplo mode
+inline rocblas_fill fill_mode_kk_to_rocblas(const char kkMode[]) {
+  rocblas_fill uplo;
+  if ((kkMode[0] == 'U') || (kkMode[0] == 'u'))
+    uplo = rocblas_fill_upper;
+  else if ((kkMode[0] == 'L') || (kkMode[0] == 'l'))
+    uplo = rocblas_fill_lower;
+
+  return uplo;
 }
 
 }  // namespace Impl
