@@ -1,21 +1,10 @@
-//@HEADER
-// ************************************************************************
-//
-//                        Kokkos v. 4.0
-//       Copyright (2022) National Technology & Engineering
-//               Solutions of Sandia, LLC (NTESS).
-//
-// Under the terms of Contract DE-NA0003525 with NTESS,
-// the U.S. Government retains certain rights in this software.
-//
-// Part of Kokkos, under the Apache License v2.0 with LLVM Exceptions.
-// See https://kokkos.org/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-//
-//@HEADER
+// SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
 
 #ifndef KOKKOSBLAS2_SYMV_TPL_SPEC_DECL_HPP_
 #define KOKKOSBLAS2_SYMV_TPL_SPEC_DECL_HPP_
+
+#include <KokkosKernels_ArithTraits.hpp>
 
 #ifdef KOKKOSKERNELS_ENABLE_TPL_BLAS
 #include "KokkosBlas_Host_tpl.hpp"
@@ -23,235 +12,81 @@
 namespace KokkosBlas {
 namespace Impl {
 
-#define KOKKOSBLAS2_SYMV_DETERMINE_ARGS(LAYOUTA)                             \
-  bool A_is_lr      = std::is_same<Kokkos::LayoutRight, LAYOUTA>::value;     \
-  const int M       = static_cast<int>(A_is_lr ? A.extent(1) : A.extent(0)); \
-  const int N       = static_cast<int>(A_is_lr ? A.extent(0) : A.extent(1)); \
-  constexpr int one = 1;                                                     \
-  const int LDA     = A_is_lr ? A.stride(0) : A.stride(1);                   \
-                                                                             \
-  char transa;                                                               \
-  if ((trans[0] == 'N') || (trans[0] == 'n'))                                \
-    transa = A_is_lr ? 'T' : 'N';                                            \
-  else if ((trans[0] == 'T') || (trans[0] == 't'))                           \
-    transa = A_is_lr ? 'N' : 'T';                                            \
-  else {                                                                     \
-    if (A_is_lr)                                                             \
-      throw std::runtime_error(                                              \
-          "Error: HostBlas::symv conjugate transpose requires LayoutLeft "   \
-          "views.");                                                         \
-    transa = 'C';                                                            \
+template <class AViewType, class XViewType, class YViewType>
+void blasSymvWrapper(const char uplo[], const auto alpha, const AViewType &A, const XViewType &x, const auto beta, const YViewType &y) {
+  using Scalar = typename AViewType::non_const_value_type;
+  using Layout = typename AViewType::array_layout;
+
+  Kokkos::Profiling::pushRegion("KokkosBlas::symv[TPL_BLAS," + KokkosKernels::ArithTraits<Scalar>::name() + "]");
+  bool A_is_lr      = std::is_same<Kokkos::LayoutRight, Layout>::value;
+  const int N       = static_cast<int>(A_is_lr ? A.extent(0) : A.extent(1));
+  constexpr int one = 1;
+  const int LDA     = A_is_lr ? A.stride(0) : A.stride(1);
+
+  char uplo_;
+  if (uplo[0] == 'L' || uplo[0] == 'l') {
+    uplo_ = 'L';
+  } else if (uplo[0] == 'U' || uplo[0] == 'u') {
+    uplo_ = 'U';
+  } else {
+    uplo_ = 'L';
   }
 
-#define KOKKOSBLAS2_DSYMV_BLAS(LAYOUTA, LAYOUTX, LAYOUTY, MEM_SPACE,       \
-                               ETI_SPEC_AVAIL)                             \
-  template <class ExecSpace>                                               \
-  struct SYMV<                                                             \
-      ExecSpace,                                                           \
-      Kokkos::View<const double**, LAYOUTA,                                \
-                   Kokkos::Device<ExecSpace, MEM_SPACE>,                   \
-                   Kokkos::MemoryTraits<Kokkos::Unmanaged> >,              \
-      Kokkos::View<const double*, LAYOUTX,                                 \
-                   Kokkos::Device<ExecSpace, MEM_SPACE>,                   \
-                   Kokkos::MemoryTraits<Kokkos::Unmanaged> >,              \
-      Kokkos::View<double*, LAYOUTY, Kokkos::Device<ExecSpace, MEM_SPACE>, \
-                   Kokkos::MemoryTraits<Kokkos::Unmanaged> >,              \
-      true, ETI_SPEC_AVAIL> {                                              \
-    typedef double SCALAR;                                                 \
-    typedef Kokkos::View<const SCALAR**, LAYOUTA,                          \
-                         Kokkos::Device<ExecSpace, MEM_SPACE>,             \
-                         Kokkos::MemoryTraits<Kokkos::Unmanaged> >         \
-        AViewType;                                                         \
-    typedef Kokkos::View<const SCALAR*, LAYOUTX,                           \
-                         Kokkos::Device<ExecSpace, MEM_SPACE>,             \
-                         Kokkos::MemoryTraits<Kokkos::Unmanaged> >         \
-        XViewType;                                                         \
-    typedef Kokkos::View<SCALAR*, LAYOUTY,                                 \
-                         Kokkos::Device<ExecSpace, MEM_SPACE>,             \
-                         Kokkos::MemoryTraits<Kokkos::Unmanaged> >         \
-        YViewType;                                                         \
-                                                                           \
-    static void symv(const ExecSpace& /* space */, const char uplo[],      \
-                     typename AViewType::const_value_type& alpha,          \
-                     const AViewType& A, const XViewType& X,               \
-                     typename YViewType::const_value_type& beta,           \
-                     const YViewType& Y) {                                 \
-      Kokkos::Profiling::pushRegion("KokkosBlas::symv[TPL_BLAS,double]");  \
-      KOKKOSBLAS2_SYMV_DETERMINE_ARGS(LAYOUTA);                            \
-      HostBlas<double>::symv(uplo, N, alpha, A.data(), LDA, X.data(), one, \
-                             beta, Y.data(), one);                         \
-      Kokkos::Profiling::popRegion();                                      \
-    }                                                                      \
+  if constexpr (std::is_same_v<float, Scalar>) {
+    HostBlas<float>::symv(uplo_, N, alpha, A.data(), LDA, x.data(), one, beta, y.data(), one);
+  } else if constexpr (std::is_same_v<double, Scalar>) {
+    HostBlas<double>::symv(uplo_, N, alpha, A.data(), LDA, x.data(), one, beta, y.data(), one);
+  } else if constexpr (std::is_same_v<Kokkos::complex<float>, Scalar>) {
+    const std::complex<double> alpha_val = alpha, beta_val = beta;
+    HostBlas<std::complex<double>>::symv(uplo_, N, alpha_val,
+					 reinterpret_cast<const std::complex<double>*>(A.data()), LDA,
+					 reinterpret_cast<const std::complex<double>*>(x.data()), one,
+					 beta_val, reinterpret_cast<std::complex<double>*>(y.data()), one);
+  } else if constexpr (std::is_same_v<Kokkos::complex<double>, Scalar>) {
+    const std::complex<double> alpha_val = alpha, beta_val = beta;
+    HostBlas<std::complex<double>>::symv(uplo_, N, alpha_val,
+					 reinterpret_cast<const std::complex<double>*>(A.data()), LDA,
+					 reinterpret_cast<const std::complex<double>*>(x.data()), one,
+					 beta_val, reinterpret_cast<std::complex<double>*>(y.data()), one);
+  }
+  Kokkos::Profiling::popRegion();
+}
+
+#define KOKKOSBLAS2_SYMV_BLAS(SCALAR, LAYOUT, ETI_SPEC_AVAIL)				                           \
+  template <class ExecSpace>                                                                                       \
+  struct SYMV<                                                                                                     \
+      ExecSpace,                                                                                                   \
+      Kokkos::View<const SCALAR**, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>,                    \
+      Kokkos::View<const SCALAR*, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>,                     \
+      Kokkos::View<SCALAR*, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>, true, ETI_SPEC_AVAIL> {   \
+    using AViewType = Kokkos::View<const SCALAR**, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;    \
+    using XViewType = Kokkos::View<const SCALAR*, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;     \
+    using YViewType =  Kokkos::View<SCALAR*, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;          \
+                                                                                                                   \
+    static void symv(const ExecSpace& /* space */, const char uplo[], typename AViewType::const_value_type& alpha, \
+                     const AViewType& A, const XViewType& X, typename YViewType::const_value_type& beta,           \
+                     const YViewType& Y) {                                                                         \
+      blasSymvWrapper(uplo, alpha, A, X, beta, Y);                                                                 \
+    }                                                                                                              \
   };
 
-#define KOKKOSBLAS2_SSYMV_BLAS(LAYOUTA, LAYOUTX, LAYOUTY, MEM_SPACE,           \
-                               ETI_SPEC_AVAIL)                                 \
-  template <class ExecSpace>                                                   \
-  struct SYMV<                                                                 \
-      ExecSpace,                                                               \
-      Kokkos::View<const float**, LAYOUTA,                                     \
-                   Kokkos::Device<ExecSpace, MEM_SPACE>,                       \
-                   Kokkos::MemoryTraits<Kokkos::Unmanaged> >,                  \
-      Kokkos::View<const float*, LAYOUTX,                                      \
-                   Kokkos::Device<ExecSpace, MEM_SPACE>,                       \
-                   Kokkos::MemoryTraits<Kokkos::Unmanaged> >,                  \
-      Kokkos::View<float*, LAYOUTY, Kokkos::Device<ExecSpace, MEM_SPACE>,      \
-                   Kokkos::MemoryTraits<Kokkos::Unmanaged> >,                  \
-      true, ETI_SPEC_AVAIL> {                                                  \
-    typedef float SCALAR;                                                      \
-    typedef Kokkos::View<const SCALAR**, LAYOUTA,                              \
-                         Kokkos::Device<ExecSpace, MEM_SPACE>,                 \
-                         Kokkos::MemoryTraits<Kokkos::Unmanaged> >             \
-        AViewType;                                                             \
-    typedef Kokkos::View<const SCALAR*, LAYOUTX,                               \
-                         Kokkos::Device<ExecSpace, MEM_SPACE>,                 \
-                         Kokkos::MemoryTraits<Kokkos::Unmanaged> >             \
-        XViewType;                                                             \
-    typedef Kokkos::View<SCALAR*, LAYOUTY,                                     \
-                         Kokkos::Device<ExecSpace, MEM_SPACE>,                 \
-                         Kokkos::MemoryTraits<Kokkos::Unmanaged> >             \
-        YViewType;                                                             \
-                                                                               \
-    static void symv(const ExecSpace& /* space */, const char uplo[],          \
-                     typename AViewType::const_value_type& alpha,              \
-                     const AViewType& A, const XViewType& X,                   \
-                     typename YViewType::const_value_type& beta,               \
-                     const YViewType& Y) {                                     \
-      Kokkos::Profiling::pushRegion("KokkosBlas::symv[TPL_BLAS,float]");       \
-      KOKKOSBLAS2_SYMV_DETERMINE_ARGS(LAYOUTA);                                \
-      HostBlas<float>::symv(uplo, N, alpha, A.data(), LDA, X.data(), one,      \
-                            beta, Y.data(), one);                              \
-      Kokkos::Profiling::popRegion();                                          \
-    }                                                                          \
-  };
+KOKKOSBLAS2_SYMV_BLAS(float, Kokkos::LayoutLeft, true)
+KOKKOSBLAS2_SYMV_BLAS(float, Kokkos::LayoutLeft, false)
+KOKKOSBLAS2_SYMV_BLAS(double, Kokkos::LayoutLeft, true)
+KOKKOSBLAS2_SYMV_BLAS(double, Kokkos::LayoutLeft, false)
+KOKKOSBLAS2_SYMV_BLAS(Kokkos::complex<float>, Kokkos::LayoutLeft, true)
+KOKKOSBLAS2_SYMV_BLAS(Kokkos::complex<float>, Kokkos::LayoutLeft, false)
+KOKKOSBLAS2_SYMV_BLAS(Kokkos::complex<double>, Kokkos::LayoutLeft, true)
+KOKKOSBLAS2_SYMV_BLAS(Kokkos::complex<double>, Kokkos::LayoutLeft, false)
 
-#define KOKKOSBLAS2_ZSYMV_BLAS(LAYOUTA, LAYOUTX, LAYOUTY, MEM_SPACE,         \
-                               ETI_SPEC_AVAIL)                               \
-  template <class ExecSpace>                                                 \
-  struct SYMV<ExecSpace,                                                     \
-              Kokkos::View<const Kokkos::complex<double>**, LAYOUTA,         \
-                           Kokkos::Device<ExecSpace, MEM_SPACE>,             \
-                           Kokkos::MemoryTraits<Kokkos::Unmanaged> >,        \
-              Kokkos::View<const Kokkos::complex<double>*, LAYOUTX,          \
-                           Kokkos::Device<ExecSpace, MEM_SPACE>,             \
-                           Kokkos::MemoryTraits<Kokkos::Unmanaged> >,        \
-              Kokkos::View<Kokkos::complex<double>*, LAYOUTY,                \
-                           Kokkos::Device<ExecSpace, MEM_SPACE>,             \
-                           Kokkos::MemoryTraits<Kokkos::Unmanaged> >,        \
-              true, ETI_SPEC_AVAIL> {                                        \
-    typedef Kokkos::complex<double> SCALAR;                                  \
-    typedef Kokkos::View<const SCALAR**, LAYOUTA,                            \
-                         Kokkos::Device<ExecSpace, MEM_SPACE>,               \
-                         Kokkos::MemoryTraits<Kokkos::Unmanaged> >           \
-        AViewType;                                                           \
-    typedef Kokkos::View<const SCALAR*, LAYOUTX,                             \
-                         Kokkos::Device<ExecSpace, MEM_SPACE>,               \
-                         Kokkos::MemoryTraits<Kokkos::Unmanaged> >           \
-        XViewType;                                                           \
-    typedef Kokkos::View<SCALAR*, LAYOUTY,                                   \
-                         Kokkos::Device<ExecSpace, MEM_SPACE>,               \
-                         Kokkos::MemoryTraits<Kokkos::Unmanaged> >           \
-        YViewType;                                                           \
-                                                                             \
-    static void symv(const ExecSpace& /* space */, const char uplo[],        \
-                     typename AViewType::const_value_type& alpha,            \
-                     const AViewType& A, const XViewType& X,                 \
-                     typename YViewType::const_value_type& beta,             \
-                     const YViewType& Y) {                                   \
-      Kokkos::Profiling::pushRegion(                                         \
-          "KokkosBlas::symv[TPL_BLAS,complex<double>]");                     \
-      KOKKOSBLAS2_SYMV_DETERMINE_ARGS(LAYOUTA);                              \
-      const std::complex<double> alpha_val = alpha, beta_val = beta;         \
-      HostBlas<std::complex<double> >::symv(                                 \
-          uplo, N, alpha_val,                                                \
-          reinterpret_cast<const std::complex<double>*>(A.data()), LDA,      \
-          reinterpret_cast<const std::complex<double>*>(X.data()), one,      \
-          beta_val, reinterpret_cast<std::complex<double>*>(Y.data()), one); \
-      Kokkos::Profiling::popRegion();                                        \
-    }                                                                        \
-  };
-
-#define KOKKOSBLAS2_CSYMV_BLAS(LAYOUTA, LAYOUTX, LAYOUTY, MEM_SPACE,        \
-                               ETI_SPEC_AVAIL)                              \
-  template <class ExecSpace>                                                \
-  struct SYMV<ExecSpace,                                                    \
-              Kokkos::View<const Kokkos::complex<float>**, LAYOUTA,         \
-                           Kokkos::Device<ExecSpace, MEM_SPACE>,            \
-                           Kokkos::MemoryTraits<Kokkos::Unmanaged> >,       \
-              Kokkos::View<const Kokkos::complex<float>*, LAYOUTX,          \
-                           Kokkos::Device<ExecSpace, MEM_SPACE>,            \
-                           Kokkos::MemoryTraits<Kokkos::Unmanaged> >,       \
-              Kokkos::View<Kokkos::complex<float>*, LAYOUTY,                \
-                           Kokkos::Device<ExecSpace, MEM_SPACE>,            \
-                           Kokkos::MemoryTraits<Kokkos::Unmanaged> >,       \
-              true, ETI_SPEC_AVAIL> {                                       \
-    typedef Kokkos::complex<float> SCALAR;                                  \
-    typedef Kokkos::View<const SCALAR**, LAYOUTA,                           \
-                         Kokkos::Device<ExecSpace, MEM_SPACE>,              \
-                         Kokkos::MemoryTraits<Kokkos::Unmanaged> >          \
-        AViewType;                                                          \
-    typedef Kokkos::View<const SCALAR*, LAYOUTX,                            \
-                         Kokkos::Device<ExecSpace, MEM_SPACE>,              \
-                         Kokkos::MemoryTraits<Kokkos::Unmanaged> >          \
-        XViewType;                                                          \
-    typedef Kokkos::View<SCALAR*, LAYOUTY,                                  \
-                         Kokkos::Device<ExecSpace, MEM_SPACE>,              \
-                         Kokkos::MemoryTraits<Kokkos::Unmanaged> >          \
-        YViewType;                                                          \
-                                                                            \
-    static void symv(const ExecSpace& /* space */, const char uplo[],       \
-                     typename AViewType::const_value_type& alpha,           \
-                     const AViewType& A, const XViewType& X,                \
-                     typename YViewType::const_value_type& beta,            \
-                     const YViewType& Y) {                                  \
-      Kokkos::Profiling::pushRegion(                                        \
-          "KokkosBlas::symv[TPL_BLAS,complex<float>]");                     \
-      KOKKOSBLAS2_SYMV_DETERMINE_ARGS(LAYOUTA);                             \
-      const std::complex<float> alpha_val = alpha, beta_val = beta;         \
-      HostBlas<std::complex<float> >::symv(                                 \
-          uplo, N, alpha_val,                                               \
-          reinterpret_cast<const std::complex<float>*>(A.data()), LDA,      \
-          reinterpret_cast<const std::complex<float>*>(X.data()), one,      \
-          beta_val, reinterpret_cast<std::complex<float>*>(Y.data()), one); \
-      Kokkos::Profiling::popRegion();                                       \
-    }                                                                       \
-  };
-
-KOKKOSBLAS2_DSYMV_BLAS(Kokkos::LayoutLeft, Kokkos::LayoutLeft,
-                       Kokkos::LayoutLeft, Kokkos::HostSpace, true)
-KOKKOSBLAS2_DSYMV_BLAS(Kokkos::LayoutLeft, Kokkos::LayoutLeft,
-                       Kokkos::LayoutLeft, Kokkos::HostSpace, false)
-KOKKOSBLAS2_DSYMV_BLAS(Kokkos::LayoutRight, Kokkos::LayoutRight,
-                       Kokkos::LayoutRight, Kokkos::HostSpace, true)
-KOKKOSBLAS2_DSYMV_BLAS(Kokkos::LayoutRight, Kokkos::LayoutRight,
-                       Kokkos::LayoutRight, Kokkos::HostSpace, false)
-
-KOKKOSBLAS2_SSYMV_BLAS(Kokkos::LayoutLeft, Kokkos::LayoutLeft,
-                       Kokkos::LayoutLeft, Kokkos::HostSpace, true)
-KOKKOSBLAS2_SSYMV_BLAS(Kokkos::LayoutLeft, Kokkos::LayoutLeft,
-                       Kokkos::LayoutLeft, Kokkos::HostSpace, false)
-KOKKOSBLAS2_SSYMV_BLAS(Kokkos::LayoutRight, Kokkos::LayoutRight,
-                       Kokkos::LayoutRight, Kokkos::HostSpace, true)
-KOKKOSBLAS2_SSYMV_BLAS(Kokkos::LayoutRight, Kokkos::LayoutRight,
-                       Kokkos::LayoutRight, Kokkos::HostSpace, false)
-
-KOKKOSBLAS2_ZSYMV_BLAS(Kokkos::LayoutLeft, Kokkos::LayoutLeft,
-                       Kokkos::LayoutLeft, Kokkos::HostSpace, true)
-KOKKOSBLAS2_ZSYMV_BLAS(Kokkos::LayoutLeft, Kokkos::LayoutLeft,
-                       Kokkos::LayoutLeft, Kokkos::HostSpace, false)
-KOKKOSBLAS2_ZSYMV_BLAS(Kokkos::LayoutRight, Kokkos::LayoutRight,
-                       Kokkos::LayoutRight, Kokkos::HostSpace, true)
-KOKKOSBLAS2_ZSYMV_BLAS(Kokkos::LayoutRight, Kokkos::LayoutRight,
-                       Kokkos::LayoutRight, Kokkos::HostSpace, false)
-
-KOKKOSBLAS2_CSYMV_BLAS(Kokkos::LayoutLeft, Kokkos::LayoutLeft,
-                       Kokkos::LayoutLeft, Kokkos::HostSpace, true)
-KOKKOSBLAS2_CSYMV_BLAS(Kokkos::LayoutLeft, Kokkos::LayoutLeft,
-                       Kokkos::LayoutLeft, Kokkos::HostSpace, false)
-KOKKOSBLAS2_CSYMV_BLAS(Kokkos::LayoutRight, Kokkos::LayoutRight,
-                       Kokkos::LayoutRight, Kokkos::HostSpace, true)
-KOKKOSBLAS2_CSYMV_BLAS(Kokkos::LayoutRight, Kokkos::LayoutRight,
-                       Kokkos::LayoutRight, Kokkos::HostSpace, false)
+KOKKOSBLAS2_SYMV_BLAS(float, Kokkos::LayoutRight, true)
+KOKKOSBLAS2_SYMV_BLAS(float, Kokkos::LayoutRight, false)
+KOKKOSBLAS2_SYMV_BLAS(double, Kokkos::LayoutRight, true)
+KOKKOSBLAS2_SYMV_BLAS(double, Kokkos::LayoutRight, false)
+KOKKOSBLAS2_SYMV_BLAS(Kokkos::complex<float>, Kokkos::LayoutRight, true)
+KOKKOSBLAS2_SYMV_BLAS(Kokkos::complex<float>, Kokkos::LayoutRight, false)
+KOKKOSBLAS2_SYMV_BLAS(Kokkos::complex<double>, Kokkos::LayoutRight, true)
+KOKKOSBLAS2_SYMV_BLAS(Kokkos::complex<double>, Kokkos::LayoutRight, false)
 
 }  // namespace Impl
 }  // namespace KokkosBlas

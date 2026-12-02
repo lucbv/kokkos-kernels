@@ -1,25 +1,13 @@
-//@HEADER
-// ************************************************************************
-//
-//                        Kokkos v. 4.0
-//       Copyright (2022) National Technology & Engineering
-//               Solutions of Sandia, LLC (NTESS).
-//
-// Under the terms of Contract DE-NA0003525 with NTESS,
-// the U.S. Government retains certain rights in this software.
-//
-// Part of Kokkos, under the Apache License v2.0 with LLVM Exceptions.
-// See https://kokkos.org/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-//
-//@HEADER
+// SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
+
 #ifndef KOKKOSBLAS2_SYMV_HPP_
 #define KOKKOSBLAS2_SYMV_HPP_
 
-/// \file KokkosBlas2_gemv.hpp
-/// \brief BLAS 2 kernels specifically optimized for typical
-///   Tpetra::MultiVector use cases.
+/// \file KokkosBlas2_symv.hpp
+/// \brief BLAS 2 Symmetric Matrix-Vector multiplication kernel.
 
+#include <KokkosBlas1_scal.hpp>
 #include <KokkosBlas2_symv_spec.hpp>
 #include <KokkosKernels_helpers.hpp>
 #include <KokkosKernels_Error.hpp>
@@ -55,18 +43,12 @@ void symv(const ExecutionSpace& space, const char uplo_[],
   static_assert(Kokkos::is_execution_space_v<ExecutionSpace>,
                 "KokkosBlas::symv: ExecutionSpace must be a valid Kokkos "
                 "execution space.");
-  static_assert(Kokkos::is_view<AViewType>::value,
-                "KokkosBlas::symv: AViewType must be a Kokkos::View.");
-  static_assert(Kokkos::is_view<XViewType>::value,
-                "KokkosBlas::symv: XViewType must be a Kokkos::View.");
-  static_assert(Kokkos::is_view<YViewType>::value,
-                "KokkosBlas::symv: YViewType must be a Kokkos::View.");
-  static_assert(static_cast<int>(AViewType::rank()) == 2,
-                "KokkosBlas::symv: AViewType must have rank 1.");
-  static_assert(static_cast<int>(XViewType::rank()) == 1,
-                "KokkosBlas::symv: XViewType must have rank 1.");
-  static_assert(static_cast<int>(YViewType::rank()) == 1,
-                "KokkosBlas::symv: YViewType must have rank 1.");
+  static_assert(Kokkos::is_view_v<AViewType>, "KokkosBlas::symv: AViewType must be a Kokkos::View.");
+  static_assert(Kokkos::is_view_v<XViewType>, "KokkosBlas::symv: XViewType must be a Kokkos::View.");
+  static_assert(Kokkos::is_view_v<YViewType>, "KokkosBlas::symv: YViewType must be a Kokkos::View.");
+  static_assert(static_cast<int>(AViewType::rank()) == 2, "KokkosBlas::symv: AViewType must have rank 1.");
+  static_assert(static_cast<int>(XViewType::rank()) == 1, "KokkosBlas::symv: XViewType must have rank 1.");
+  static_assert(static_cast<int>(YViewType::rank()) == 1, "KokkosBlas::symv: YViewType must have rank 1.");
   static_assert(
       Kokkos::SpaceAccessibility<ExecutionSpace,
                                  typename AViewType::memory_space>::accessible,
@@ -104,42 +86,27 @@ void symv(const ExecutionSpace& space, const char uplo_[],
 
   using ALayout = typename AViewType::array_layout;
 
-  // Minimize the number of Impl::GEMV instantiations, by
+  // Minimize the number of Impl::SYMV instantiations, by
   // standardizing on particular View specializations for its template
   // parameters.
-  using AVT = Kokkos::View<typename AViewType::const_value_type**, ALayout,
-			   typename AViewType::device_type,
+  using AVT = Kokkos::View<typename AViewType::const_value_type**, ALayout, ExecutionSpace,
 			   Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 
   using XVT = Kokkos::View<typename XViewType::const_value_type*,
 			   typename KokkosKernels::Impl::GetUnifiedLayoutPreferring<
-			     XViewType, ALayout>::array_layout,
-			   typename XViewType::device_type,
+			     XViewType, ALayout>::array_layout, ExecutionSpace,
 			   Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 
   using YVT = Kokkos::View<typename YViewType::non_const_value_type*,
 			   typename KokkosKernels::Impl::GetUnifiedLayoutPreferring<
-			     YViewType, ALayout>::array_layout,
-			   typename YViewType::device_type,
+			     YViewType, ALayout>::array_layout, ExecutionSpace,
 			   Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 
-  // Degenerate case is essentially same as scal - use fallback impl
-  // to avoid potential (unlikely?) circular dependence issues by including
-  // other KokkosBlas headers
-  bool useFallback = A.extent(0) == 0 || A.extent(1) == 0;
-  // If A is LayoutRight and we have the BLAS, cuBLAS or rocBLAS TPL, use
-  // fallback because those only support LayoutLeft
-
-  if (useFallback) {
-    const bool eti_spec_avail =
-        KokkosBlas::Impl::symv_eti_spec_avail<ExecutionSpace, AVT, XVT,
-                                              YVT>::value;
-    using fallback_impl_type = Impl::SYMV<ExecutionSpace, AVT, XVT, YVT,
-					  false, eti_spec_avail>;
-    fallback_impl_type::symv(space, uplo_, alpha, A, x, beta, y);
+  // Degenerate case, use scal
+  if (A.extent(0) == 0 || A.extent(1) == 0) {
+    KokkosBlas::scal(space, y, beta, y);
   } else {
-    using impl_type = Impl::SYMV<ExecutionSpace, AVT, XVT, YVT>;
-    impl_type::symv(space, uplo_, alpha, A, x, beta, y);
+    Impl::SYMV<ExecutionSpace, AVT, XVT, YVT>::symv(space, uplo_, alpha, A, x, beta, y);
   }
 }
 

@@ -19,7 +19,7 @@
 #include "KokkosKernels_config.h"
 #include "Kokkos_Core.hpp"
 #include "KokkosKernels_ExecSpaceUtils.hpp"
-#include "Kokkos_ArithTraits.hpp"
+#include "KokkosKernels_ArithTraits.hpp"
 #include <iostream>
 
 namespace KokkosBlas {
@@ -48,20 +48,6 @@ struct SingleLevelSYMV {
 		  const XViewType& x, const BetaCoeffType& beta,
 		  const YViewType& y)
       : alpha_(alpha), A_(A), x_(x), beta_(beta), y_(y) {
-    static_assert(Kokkos::is_view<AViewType>::value,
-                  "AViewType must be a Kokkos::View.");
-    static_assert(Kokkos::is_view<XViewType>::value,
-                  "XViewType must be a Kokkos::View.");
-    static_assert(Kokkos::is_view<YViewType>::value,
-                  "YViewType must be a Kokkos::View.");
-    static_assert(static_cast<int>(AViewType::rank()) == 2,
-                  "AViewType must have rank 2.");
-    static_assert(static_cast<int>(XViewType::rank()) == 1,
-                  "XViewType must have rank 1.");
-    static_assert(static_cast<int>(YViewType::rank()) == 1,
-                  "YViewType must have rank 1.");
-    static_assert(std::is_integral<IndexType>::value,
-                  "IndexType must be an integer.");
     static_assert(alphaPreset == 0 || alphaPreset == 1 || alphaPreset == -1,
                   "Invalid alphaPreset value; valid values are 0, 1, and -1.");
     static_assert(betaPreset == 0 || betaPreset == 1 || betaPreset == -1,
@@ -73,7 +59,7 @@ struct SingleLevelSYMV {
   KOKKOS_INLINE_FUNCTION void operator()(const TagU, const IndexType& i) const {
     AccumScalar y_i;
     if (betaPreset == 0) {
-      y_i = Kokkos::ArithTraits<AccumScalar>::zero();
+      y_i = KokkosKernels::ArithTraits<AccumScalar>::zero();
     } else if (betaPreset == 1) {
       y_i = AccumScalar(y_(i));
     } else {  // beta_ != 0 and beta != 1
@@ -107,7 +93,7 @@ struct SingleLevelSYMV {
   KOKKOS_INLINE_FUNCTION void operator()(const TagL, const IndexType& i) const {
     AccumScalar y_i;
     if (betaPreset == 0) {
-      y_i = Kokkos::ArithTraits<AccumScalar>::zero();
+      y_i = KokkosKernels::ArithTraits<AccumScalar>::zero();
     } else if (betaPreset == 1) {
       y_i = AccumScalar(y_(i));
     } else {  // beta_ != 0 and beta != 1
@@ -181,9 +167,9 @@ void singleLevelSymv(const typename AViewType::execution_space& space,
   // depend on that or its implementation details.  Instead, we reuse
   // an instantiation of the case for alpha=0.
   if (A.extent(0) == 0) {
-    if (beta == Kokkos::ArithTraits<BetaCoeffType>::zero()) {
-      Kokkos::deep_copy(y, Kokkos::ArithTraits<BetaCoeffType>::zero());
-    } else if (beta != Kokkos::ArithTraits<BetaCoeffType>::one()) {
+    if (beta == KokkosKernels::ArithTraits<BetaCoeffType>::zero()) {
+      Kokkos::deep_copy(y, KokkosKernels::ArithTraits<BetaCoeffType>::zero());
+    } else if (beta != KokkosKernels::ArithTraits<BetaCoeffType>::one()) {
       // "Fake out" a scal() by using the non-transpose alpha=0,
       // general beta case.  This assumes that the functor doesn't
       // check dimensions.
@@ -197,11 +183,11 @@ void singleLevelSymv(const typename AViewType::execution_space& space,
     return;
   }
 
-  if (alpha == Kokkos::ArithTraits<AlphaCoeffType>::zero()) {
-    if (beta == Kokkos::ArithTraits<BetaCoeffType>::zero()) {
+  if (alpha == KokkosKernels::ArithTraits<AlphaCoeffType>::zero()) {
+    if (beta == KokkosKernels::ArithTraits<BetaCoeffType>::zero()) {
       // Fill y with zeros
-      Kokkos::deep_copy(y, Kokkos::ArithTraits<y_value_type>::zero());
-    } else if (beta == Kokkos::ArithTraits<BetaCoeffType>::one()) {
+      Kokkos::deep_copy(y, KokkosKernels::ArithTraits<y_value_type>::zero());
+    } else if (beta == KokkosKernels::ArithTraits<BetaCoeffType>::one()) {
       // Do nothing (y := 1 * y)
     } else {  // beta != 0 && beta != 1
       using functor_type =
@@ -210,14 +196,14 @@ void singleLevelSymv(const typename AViewType::execution_space& space,
       functor_type functor(alpha, A, x, beta, y);
       Kokkos::parallel_for("KokkosBlas::symv[SingleLevel]", range, functor);
     }
-  } else if (alpha == Kokkos::ArithTraits<AlphaCoeffType>::one()) {
-    if (beta == Kokkos::ArithTraits<BetaCoeffType>::zero()) {
+  } else if (alpha == KokkosKernels::ArithTraits<AlphaCoeffType>::one()) {
+    if (beta == KokkosKernels::ArithTraits<BetaCoeffType>::zero()) {
       using functor_type =
 	SingleLevelSYMV<AViewType, XViewType, YViewType, 1, 0,
 			IndexType>;
       functor_type functor(alpha, A, x, beta, y);
       Kokkos::parallel_for("KokkosBlas::symv[SingleLevel]", range, functor);
-    } else if (beta == Kokkos::ArithTraits<BetaCoeffType>::one()) {
+    } else if (beta == KokkosKernels::ArithTraits<BetaCoeffType>::one()) {
       using functor_type =
 	SingleLevelSYMV<AViewType, XViewType, YViewType, 1, 1,
 			IndexType>;
@@ -231,13 +217,13 @@ void singleLevelSymv(const typename AViewType::execution_space& space,
       Kokkos::parallel_for("KokkosBlas::symv[SingleLevel]", range, functor);
     }
   } else {  // alpha != 0 and alpha != 1
-    if (beta == Kokkos::ArithTraits<BetaCoeffType>::zero()) {
+    if (beta == KokkosKernels::ArithTraits<BetaCoeffType>::zero()) {
       using functor_type =
 	SingleLevelSYMV<AViewType, XViewType, YViewType, -1, 0,
 			IndexType>;
       functor_type functor(alpha, A, x, beta, y);
       Kokkos::parallel_for("KokkosBlas::symv[SingleLevel]", range, functor);
-    } else if (beta == Kokkos::ArithTraits<BetaCoeffType>::one()) {
+    } else if (beta == KokkosKernels::ArithTraits<BetaCoeffType>::one()) {
       using functor_type =
 	SingleLevelSYMV<AViewType, XViewType, YViewType, -1, 1,
 			IndexType>;
@@ -274,22 +260,7 @@ struct TwoLevelSYMV {
   TwoLevelSYMV(const AlphaCoeffType& alpha, const AViewType& A,
                const XViewType& x, const BetaCoeffType& beta,
                const YViewType& y)
-      : alpha_(alpha), A_(A), x_(x), beta_(beta), y_(y) {
-    static_assert(Kokkos::is_view<AViewType>::value,
-                  "AViewType must be a Kokkos::View.");
-    static_assert(Kokkos::is_view<XViewType>::value,
-                  "XViewType must be a Kokkos::View.");
-    static_assert(Kokkos::is_view<YViewType>::value,
-                  "YViewType must be a Kokkos::View.");
-    static_assert(static_cast<int>(AViewType::rank) == 2,
-                  "AViewType must have rank 2.");
-    static_assert(static_cast<int>(XViewType::rank) == 1,
-                  "XViewType must have rank 1.");
-    static_assert(static_cast<int>(YViewType::rank) == 1,
-                  "YViewType must have rank 1.");
-    static_assert(std::is_integral<IndexType>::value,
-                  "IndexType must be an integer.");
-  }
+      : alpha_(alpha), A_(A), x_(x), beta_(beta), y_(y) {}
 
  public:
   // LayoutLeft version: 32xK blocks.
@@ -299,8 +270,8 @@ struct TwoLevelSYMV {
   //  parallel_reduce.
   KOKKOS_INLINE_FUNCTION void operator()(TagU,
                                          const member_type& team) const {
-    using KAT  = Kokkos::ArithTraits<y_value_type>;
-    using AKAT = Kokkos::ArithTraits<AccumScalar>;
+    using KAT  = KokkosKernels::ArithTraits<y_value_type>;
+    using AKAT = KokkosKernels::ArithTraits<AccumScalar>;
     // Allocate a Scalar in shared for each thread
     AccumScalar* blockResult =
         (AccumScalar*)team.team_shmem().get_shmem(32 * sizeof(AccumScalar));
@@ -340,7 +311,7 @@ struct TwoLevelSYMV {
   // LayoutRight version: one team per row
   KOKKOS_INLINE_FUNCTION void operator()(TagL,
                                          const member_type& team) const {
-    using KAT = Kokkos::ArithTraits<y_value_type>;
+    using KAT = KokkosKernels::ArithTraits<y_value_type>;
 
     const IndexType N = A_.extent(1);
     const int i       = team.league_rank();  // batch id
@@ -382,27 +353,13 @@ void twoLevelSymv(const typename AViewType::execution_space& space,
                   const AViewType& A, const XViewType& x,
                   typename YViewType::const_value_type& beta,
                   const YViewType& y) {
-  static_assert(Kokkos::is_view<AViewType>::value,
-                "AViewType must be a Kokkos::View.");
-  static_assert(Kokkos::is_view<XViewType>::value,
-                "XViewType must be a Kokkos::View.");
-  static_assert(Kokkos::is_view<YViewType>::value,
-                "YViewType must be a Kokkos::View.");
-  static_assert(static_cast<int>(AViewType::rank) == 2,
-                "AViewType must have rank 2.");
-  static_assert(static_cast<int>(XViewType::rank) == 1,
-                "XViewType must have rank 1.");
-  static_assert(static_cast<int>(YViewType::rank) == 1,
-                "YViewType must have rank 1.");
-  static_assert(std::is_integral<IndexType>::value,
-                "IndexType must be an integer");
 
   // using y_value_type      = typename YViewType::non_const_value_type;
   // using execution_space   = typename AViewType::execution_space;
   // using team_policy_type  = Kokkos::TeamPolicy<execution_space>;
   // using range_policy_type = Kokkos::RangePolicy<execution_space, IndexType>;
 
-  using Kokkos::ArithTraits;
+  using KokkosKernels::ArithTraits;
   using KAT  = ArithTraits<typename AViewType::non_const_value_type>;
   using YKAT = ArithTraits<typename YViewType::non_const_value_type>;
 
@@ -478,7 +435,7 @@ void twoLevelSymv(const typename AViewType::execution_space& space,
   } else if (toupper(uplo[0]) == 'L') {
     // if (alpha == KAT::zero() && beta == KAT::zero()) {
     //   // Fill y with zeros
-    //   Kokkos::deep_copy(y, Kokkos::ArithTraits<y_value_type>::zero());
+    //   Kokkos::deep_copy(y, KokkosKernels::ArithTraits<y_value_type>::zero());
     // } else if (alpha == KAT::zero() && beta == KAT::one()) {
     //   // Do nothing (y := 1 * y)
     // } else if (tr == 'T') {
@@ -504,32 +461,22 @@ void twoLevelSymv(const typename AViewType::execution_space& space,
 // generalSymv: use 1 level (Range) or 2 level (Team) implementation,
 // depending on whether execution space is CPU or GPU. enable_if makes sure
 // unused kernels are not instantiated.
-template <class AViewType, class XViewType, class YViewType, class IndexType,
-          typename std::enable_if<!KokkosKernels::Impl::kk_is_gpu_exec_space<
-              typename AViewType::execution_space>()>::type* = nullptr>
+template <class AViewType, class XViewType, class YViewType>
 void generalSymvImpl(const typename AViewType::execution_space& space,
                      const char uplo[],
                      typename AViewType::const_value_type& alpha,
                      const AViewType& A, const XViewType& x,
                      typename YViewType::const_value_type& beta,
                      const YViewType& y) {
-  if(toupper(uplo[0]) == 'U') {
-    singleLevelSymv<TagU>(space, alpha, A, x, beta, y);
-  } else if(toupper(uplo[0]) == 'L') {
-    singleLevelSymv<TagL>(space, alpha, A, x, beta, y);
+  if constexpr (KokkosKernels::Impl::is_gpu_exec_space_v<typename AViewType::execution_space>) {
+    twoLevelSymv(space, uplo, alpha, A, x, beta, y);
+  } else {
+    if(toupper(uplo[0]) == 'U') {
+      singleLevelSymv<TagU>(space, alpha, A, x, beta, y);
+    } else if(toupper(uplo[0]) == 'L') {
+      singleLevelSymv<TagL>(space, alpha, A, x, beta, y);
+    }
   }
-}
-
-template <class AViewType, class XViewType, class YViewType, class IndexType,
-          typename std::enable_if<KokkosKernels::Impl::kk_is_gpu_exec_space<
-              typename AViewType::execution_space>()>::type* = nullptr>
-void generalSymvImpl(const typename AViewType::execution_space& space,
-                     const char uplo[],
-                     typename AViewType::const_value_type& alpha,
-                     const AViewType& A, const XViewType& x,
-                     typename YViewType::const_value_type& beta,
-                     const YViewType& y) {
-  twoLevelSymv(space, uplo, alpha, A, x, beta, y);
 }
 
 }  // namespace Impl
