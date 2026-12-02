@@ -28,47 +28,25 @@ struct symv_tpl_spec_avail {
 // Generic Host side BLAS (could be MKL or whatever)
 #ifdef KOKKOSKERNELS_ENABLE_TPL_BLAS
 
-#define KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(SCALAR, LAYOUTA, LAYOUTX,    \
-                                             LAYOUTY, MEMSPACE)           \
+#define KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(SCALAR, LAYOUT)              \
   template <class ExecSpace>                                              \
   struct symv_tpl_spec_avail<                                             \
       ExecSpace,                                                          \
-      Kokkos::View<const SCALAR**, LAYOUTA,                               \
-                   Kokkos::Device<ExecSpace, MEMSPACE>,                   \
-                   Kokkos::MemoryTraits<Kokkos::Unmanaged> >,             \
-      Kokkos::View<const SCALAR*, LAYOUTX,                                \
-                   Kokkos::Device<ExecSpace, MEMSPACE>,                   \
-                   Kokkos::MemoryTraits<Kokkos::Unmanaged> >,             \
-      Kokkos::View<SCALAR*, LAYOUTY, Kokkos::Device<ExecSpace, MEMSPACE>, \
-                   Kokkos::MemoryTraits<Kokkos::Unmanaged> > > {          \
+      Kokkos::View<const SCALAR**, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,             \
+      Kokkos::View<const SCALAR*, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,             \
+      Kokkos::View<SCALAR*, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> > > {          \
     enum : bool { value = true };                                         \
   };
 
-KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(double, Kokkos::LayoutLeft,
-                                     Kokkos::LayoutLeft, Kokkos::LayoutLeft,
-                                     Kokkos::HostSpace)
-KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(float, Kokkos::LayoutLeft,
-                                     Kokkos::LayoutLeft, Kokkos::LayoutLeft,
-                                     Kokkos::HostSpace)
-KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(Kokkos::complex<double>,
-                                     Kokkos::LayoutLeft, Kokkos::LayoutLeft,
-                                     Kokkos::LayoutLeft, Kokkos::HostSpace)
-KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(Kokkos::complex<float>, Kokkos::LayoutLeft,
-                                     Kokkos::LayoutLeft, Kokkos::LayoutLeft,
-                                     Kokkos::HostSpace)
+KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(double, Kokkos::LayoutLeft)
+KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(float, Kokkos::LayoutLeft)
+KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(Kokkos::complex<double>, Kokkos::LayoutLeft)
+KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(Kokkos::complex<float>, Kokkos::LayoutLeft)
 
-KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(double, Kokkos::LayoutRight,
-                                     Kokkos::LayoutRight, Kokkos::LayoutRight,
-                                     Kokkos::HostSpace)
-KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(float, Kokkos::LayoutRight,
-                                     Kokkos::LayoutRight, Kokkos::LayoutRight,
-                                     Kokkos::HostSpace)
-KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(Kokkos::complex<double>,
-                                     Kokkos::LayoutRight, Kokkos::LayoutRight,
-                                     Kokkos::LayoutRight, Kokkos::HostSpace)
-KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(Kokkos::complex<float>,
-                                     Kokkos::LayoutRight, Kokkos::LayoutRight,
-                                     Kokkos::LayoutRight, Kokkos::HostSpace)
+KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(double, Kokkos::LayoutRight)
+KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(float, Kokkos::LayoutRight)
+KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(Kokkos::complex<double>, Kokkos::LayoutRight)
+KOKKOSBLAS2_SYMV_TPL_SPEC_AVAIL_BLAS(Kokkos::complex<float>, Kokkos::LayoutRight)
 
 #endif
 
