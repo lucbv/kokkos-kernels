@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // SPDX-FileCopyrightText: Copyright Contributors to the Kokkos project
 
+#include <stdexcept>
 #include <vector>
-#include <algorithm>
 #include <gtest/gtest.h>
 
 #include <Kokkos_Core.hpp>
@@ -10,228 +10,255 @@
 
 #include <KokkosKernels_ArithTraits.hpp>
 #include <KokkosBlas2_symv.hpp>
-#include <KokkosBlas2_gemv.hpp>
 
 #include <KokkosKernels_TestUtils.hpp>
 
 namespace Test {
 
-template <class AMatrix, class XVector, class YVector, class Scalar>
-void serial_symv(char const* uplo_, const Scalar alpha, const AMatrix& A,
-		 const XVector& X, const Scalar beta, const YVector& Y) {
-  using KAT_S = KokkosKernels::ArithTraits<typename YVector::non_const_value_type>;
+// Reference implementation, only reads the triangle of A selected by uplo
+template <class Scalar, class AMatrix, class XVector, class YVector>
+void serial_symv(const char uplo, const Scalar alpha, const AMatrix& A, const XVector& X, const Scalar beta,
+                 const YVector& Y) {
+  using KAT_S       = KokkosKernels::ArithTraits<Scalar>;
   const int numRows = A.extent_int(0);
+  const bool upper  = (uplo == 'U') || (uplo == 'u');
 
-  if(beta == KAT_S::zero()) {
-    Kokkos::deep_copy(Y, KAT_S::zero());
-  } else if(beta == KAT_S::one()) {
-    // do nothing
-  } else {
-    for(int rowIdx = 0; rowIdx < numRows; ++rowIdx) {
-      Y(rowIdx) = beta*Y(rowIdx);
-    }
+  for (int i = 0; i < numRows; ++i) {
+    Y(i) = (beta == KAT_S::zero()) ? KAT_S::zero() : Scalar(beta * Y(i));
   }
+  if (alpha == KAT_S::zero()) return;
 
-  if(alpha != KAT_S::zero()) {
-    std::string uplo(1, uplo_[0]);
-    std::transform(uplo.begin(), uplo.end(), uplo.begin(),
-		   [](unsigned char c){ return std::tolower(c); });
-    if(uplo.compare("u") == 0) {
-      for(int rowIdx = 0; rowIdx < numRows; ++rowIdx) {
-	for(int colIdx = rowIdx; colIdx < numRows; ++colIdx) {
-	  Y(rowIdx) += alpha*A(rowIdx, colIdx)*X(colIdx);
-	  if(colIdx > rowIdx) {
-	    Y(colIdx) += alpha*A(rowIdx, colIdx)*X(rowIdx);
-	  }
-	}
-      }
-    } else if(uplo.compare("l") == 0) {
-      for(int rowIdx = 0; rowIdx < numRows; ++rowIdx) {
-	for(int colIdx = 0; colIdx < rowIdx + 1; ++colIdx) {
-	  Y(rowIdx) += alpha*A(rowIdx, colIdx)*X(colIdx);
-	  if(colIdx < rowIdx) {
-	    Y(colIdx) += alpha*A(rowIdx, colIdx)*X(rowIdx);
-	  }
-	}
-      }
+  for (int i = 0; i < numRows; ++i) {
+    const int jBegin = upper ? i : 0;
+    const int jEnd   = upper ? numRows : i + 1;
+    for (int j = jBegin; j < jEnd; ++j) {
+      Y(i) += alpha * A(i, j) * X(j);
+      if (i != j) Y(j) += alpha * A(i, j) * X(i);
     }
   }
 }
 
+// Small integer valued case for which the products are known. The two
+// triangles of the matrix are different so that reading the wrong one, for
+// instance because of the layout, makes the test fail.
 template <class Scalar, class Layout, class Device>
 void symv_analytic_test() {
   using execution_space = typename Device::execution_space;
+  using mat_type        = Kokkos::View<Scalar**, Layout, Device>;
+  using vec_type        = Kokkos::View<Scalar*, Layout, Device>;
 
-  using mat_type = Kokkos::View<Scalar**, Layout, execution_space>;
-  using vec_type = Kokkos::View<Scalar*, Layout, execution_space>;
-  using KAT_S    = KokkosKernels::ArithTraits<Scalar>;
+  constexpr int numRows = 5;
+  const int Avals[5][5] = {{4, -4, 0, -2, -2}, {2, -5, -1, -4, 5}, {0, 5, 5, 4, 3}, {3, 3, -1, 5, -4}, {5, 0, 0, 5, 4}};
+  const int Xvals[numRows]      = {2, 0, -3, 3, -4};
+  const int Yvals[numRows]      = {-4, 4, -1, -2, -5};
+  const int AXlower[numRows]    = {-3, -2, -18, 4, 9};
+  const int AXupper[numRows]    = {10, -37, -15, 15, -41};
+  const std::vector<int> coeffs = {0, 1, 2, -3};
 
   execution_space space{};
-  constexpr int numRows = 5;
-
-  mat_type symA("symmetric matrix", numRows, numRows);
-  typename mat_type::host_mirror_type symA_h = Kokkos::create_mirror_view(symA);
-
-  vec_type X("X vector", numRows), Y("Y vector", numRows);
-  typename vec_type::host_mirror_type X_h    = Kokkos::create_mirror_view(X);
-  typename vec_type::host_mirror_type Y_h    = Kokkos::create_mirror_view(Y);
-  typename vec_type::host_mirror_type Yini_h = Kokkos::create_mirror(Y);
-
-  X_h(0) = 2; X_h(1) = 0; X_h(2) = -3; X_h(3) = 3; X_h(4) = -4;
-  Yini_h(0) = -4; Yini_h(1) = 4; Yini_h(2) = -1; Yini_h(3) = -2; Yini_h(4) = -5;
-
+  mat_type A("A", numRows, numRows);
+  vec_type X("X", numRows), Y("Y", numRows);
+  auto A_h = Kokkos::create_mirror_view(A);
+  auto X_h = Kokkos::create_mirror_view(X);
+  auto Y_h = Kokkos::create_mirror_view(Y);
+  for (int i = 0; i < numRows; ++i) {
+    X_h(i) = Scalar(Xvals[i]);
+    for (int j = 0; j < numRows; ++j) A_h(i, j) = Scalar(Avals[i][j]);
+  }
+  Kokkos::deep_copy(A, A_h);
   Kokkos::deep_copy(X, X_h);
-  Kokkos::deep_copy(Y, Yini_h);
 
-  std::vector<Scalar> betas ({KAT_S::zero(), KAT_S::one(), KAT_S::one()+KAT_S::one()});
-  std::vector<Scalar> alphas({KAT_S::zero(), KAT_S::one(), KAT_S::one()+KAT_S::one()});
-
-  {
-    // Filling the full matrix symmetrically
-    symA_h(0, 0) = 4; symA_h(0, 1) = -4; symA_h(0, 2) =  0; symA_h(0, 3) = -2; symA_h(0, 4) = -2;
-    symA_h(1, 0) = 2; symA_h(1, 1) = -5; symA_h(1, 2) = -1; symA_h(1, 3) = -4; symA_h(1, 4) =  5;
-    symA_h(2, 0) = 0; symA_h(2, 1) =  5; symA_h(2, 2) =  5; symA_h(2, 3) =  4; symA_h(2, 4) =  3;
-    symA_h(3, 0) = 3; symA_h(3, 1) =  3; symA_h(3, 2) = -1; symA_h(3, 3) =  5; symA_h(3, 4) = -4;
-    symA_h(4, 0) = 5; symA_h(4, 1) =  0; symA_h(4, 2) =  0; symA_h(4, 3) =  5; symA_h(4, 4) =  4;
-    Kokkos::deep_copy(symA, symA_h);
-
-    // Compute the vector A*X
-    typename vec_type::host_mirror_type AX_h("AX vector values", numRows);
-    if constexpr (std::is_same_v<Kokkos::LayoutLeft, Layout>) {
-      AX_h(0) = -3; AX_h(1) = -2; AX_h(2) = -18; AX_h(3) = 4; AX_h(4) = 9;
-    } else if constexpr (std::is_same_v<Kokkos::LayoutRight, Layout>) {
-      AX_h(0) = 10; AX_h(1) = -37; AX_h(2) = -15; AX_h(3) = 15; AX_h(4) = -41;
-    }
-
-    for(Scalar beta : betas) {
-      for(Scalar alpha : alphas) {
-	Kokkos::deep_copy(Y, Yini_h);
-	KokkosBlas::symv(space, "L", alpha, symA, X, beta, Y);
-
-	Kokkos::deep_copy(Y_h, Y);
-	for(int rowIdx = 0; rowIdx < numRows; ++rowIdx) {
-	  EXPECT_NEAR_KK_REL(Y_h(rowIdx),
-			     beta*Yini_h(rowIdx) + alpha*AX_h(rowIdx),
-			     10*KAT_S::eps()) << "SYMV: Failed";
-	}
-      }
-    }
-
-    if constexpr (std::is_same_v<Kokkos::LayoutLeft, Layout>) {
-      AX_h(0) = 10; AX_h(1) = -37; AX_h(2) = -15; AX_h(3) = 15; AX_h(4) = -41;
-    } else if constexpr (std::is_same_v<Kokkos::LayoutRight, Layout>) {
-      AX_h(0) = -3; AX_h(1) = -2; AX_h(2) = -18; AX_h(3) = 4; AX_h(4) = 9;
-    }
-
-    for(Scalar beta : betas) {
-      for(Scalar alpha : alphas) {
-	Kokkos::deep_copy(Y, Yini_h);
-	KokkosBlas::symv(space, "U", alpha, symA, X, beta, Y);
-
-	Kokkos::deep_copy(Y_h, Y);
-	for(int rowIdx = 0; rowIdx < numRows; ++rowIdx) {
-	  EXPECT_NEAR_KK_REL(Y_h(rowIdx),
-			     beta*Yini_h(rowIdx) + alpha*AX_h(rowIdx),
-			     10*KAT_S::eps()) << "SYMV: Failed";
-	}
+  for (const char* uplo : {"U", "u", "L", "l"}) {
+    const int* AX = (uplo[0] == 'U' || uplo[0] == 'u') ? AXupper : AXlower;
+    for (int alpha : coeffs) {
+      for (int beta : coeffs) {
+        for (int i = 0; i < numRows; ++i) Y_h(i) = Scalar(Yvals[i]);
+        Kokkos::deep_copy(Y, Y_h);
+        KokkosBlas::symv(space, uplo, Scalar(alpha), A, X, Scalar(beta), Y);
+        Kokkos::deep_copy(Y_h, Y);
+        // Everything is a small integer: the results are exact
+        for (int i = 0; i < numRows; ++i) {
+          EXPECT_EQ(Y_h(i), Scalar(beta * Yvals[i] + alpha * AX[i]))
+              << "uplo=" << uplo << ", alpha=" << alpha << ", beta=" << beta << ", row " << i;
+        }
       }
     }
   }
+}
 
+// Compare with the reference implementation using random values. The triangle
+// that should not be referenced is filled with NaN.
+template <class ViewTypeA, class ViewTypeX, class ViewTypeY, class Device>
+void symv_random_test(const int numRows) {
+  using execution_space = typename Device::execution_space;
+  using Scalar          = typename ViewTypeA::non_const_value_type;
+  using KAT_S           = KokkosKernels::ArithTraits<Scalar>;
+  using mag_type        = typename KAT_S::mag_type;
+
+  execution_space space{};
+  TestUtils::view_stride_adapter<ViewTypeA> A("A", numRows, numRows);
+  TestUtils::view_stride_adapter<ViewTypeX> X("X", numRows);
+  TestUtils::view_stride_adapter<ViewTypeY> Y("Y", numRows);
+  TestUtils::view_stride_adapter<ViewTypeY> Yini("Yini", numRows);
+  Kokkos::View<Scalar*, Kokkos::HostSpace> Yref("Yref", numRows);
+
+  // The entries are small enough for half precision not to overflow
+  constexpr double maxVal = std::is_integral_v<mag_type> ? 10.0 : 1.0;
+  Kokkos::Random_XorShift64_Pool<execution_space> rand_pool(13718);
+  Scalar randStart, randEnd;
+  TestUtils::getRandomBounds(maxVal, randStart, randEnd);
+  Kokkos::fill_random(space, A.d_view, rand_pool, randStart, randEnd);
+  Kokkos::fill_random(space, X.d_view, rand_pool, randStart, randEnd);
+  Kokkos::fill_random(space, Yini.d_view, rand_pool, randStart, randEnd);
+  space.fence();
+  Kokkos::deep_copy(X.h_base, X.d_base);
+  Kokkos::deep_copy(Yini.h_base, Yini.d_base);
+
+  constexpr bool hasNan = !std::is_integral_v<mag_type>;
+  std::vector<Scalar> coeffs{KAT_S::zero(), KAT_S::one(), Scalar(mag_type(3))};
+  if constexpr (KAT_S::is_complex) coeffs.push_back(Scalar(mag_type(1), mag_type(-2)));
+
+  // |alpha| and |beta| are at most 3, |a_ij| and |x_j| at most sqrt(2)*maxVal
+  // The results are exact with integers.
+  double tol = 0.0;
+  if constexpr (!std::is_integral_v<mag_type>) {
+    tol = 10.0 * (numRows + 1) * 3.0 * 2.0 * maxVal * maxVal *
+          static_cast<double>(KokkosKernels::ArithTraits<mag_type>::eps());
+  }
+
+  for (char uplo : {'U', 'L'}) {
+    Kokkos::fill_random(space, A.d_view, rand_pool, randStart, randEnd);
+    space.fence();
+    Kokkos::deep_copy(A.h_base, A.d_base);
+    if constexpr (hasNan) {
+      for (int i = 0; i < numRows; ++i) {
+        for (int j = 0; j < numRows; ++j) {
+          if (uplo == 'U' ? j < i : j > i) A.h_view(i, j) = KAT_S::nan();
+        }
+      }
+      Kokkos::deep_copy(A.d_base, A.h_base);
+    }
+
+    const char uploStr[] = {uplo, '\0'};
+    for (Scalar alpha : coeffs) {
+      for (Scalar beta : coeffs) {
+        Kokkos::deep_copy(Y.d_base, Yini.d_base);
+        for (int i = 0; i < numRows; ++i) Yref(i) = Yini.h_view(i);
+        serial_symv(uplo, alpha, A.h_view, X.h_view, beta, Yref);
+
+        // A and x can be passed with const or non-const values
+        if (alpha == KAT_S::one()) {
+          KokkosBlas::symv(uploStr, alpha, A.d_view, X.d_view, beta, Y.d_view);
+        } else {
+          KokkosBlas::symv(space, uploStr, alpha, A.d_view_const, X.d_view_const, beta, Y.d_view);
+        }
+        Kokkos::fence();
+        Kokkos::deep_copy(Y.h_base, Y.d_base);
+
+        int numErrors = 0;
+        for (int i = 0; i < numRows; ++i) {
+          // Written so that a NaN is an error
+          if (!(static_cast<double>(KAT_S::abs(Scalar(Y.h_view(i) - Yref(i)))) <= tol)) ++numErrors;
+        }
+        EXPECT_EQ(numErrors, 0) << "uplo=" << uplo << ", N=" << numRows << ", alpha=" << alpha << ", beta=" << beta;
+      }
+    }
+
+    // When beta is zero, y does not need to be initialized
+    if constexpr (hasNan) {
+      Kokkos::deep_copy(Yref, KAT_S::zero());
+      serial_symv(uplo, KAT_S::one(), A.h_view, X.h_view, KAT_S::zero(), Yref);
+      for (Scalar alpha : {KAT_S::zero(), KAT_S::one()}) {
+        Kokkos::deep_copy(Y.d_base, KAT_S::nan());
+        KokkosBlas::symv(space, uploStr, alpha, A.d_view, X.d_view, KAT_S::zero(), Y.d_view);
+        space.fence();
+        Kokkos::deep_copy(Y.h_base, Y.d_base);
+        int numErrors = 0;
+        for (int i = 0; i < numRows; ++i) {
+          if (!(static_cast<double>(KAT_S::abs(Scalar(Y.h_view(i) - Scalar(alpha * Yref(i))))) <= tol)) ++numErrors;
+        }
+        EXPECT_EQ(numErrors, 0) << "NaN in y with beta=0, uplo=" << uplo << ", N=" << numRows << ", alpha=" << alpha;
+      }
+    }
+  }
 }
 
 template <class Scalar, class Layout, class Device>
-void symv_large(const int numRows) {
-  using execution_space = typename Device::execution_space;
+void symv_invalid_args_test() {
+  Kokkos::View<Scalar**, Layout, Device> A("A", 4, 4), rectangular("rectangular", 4, 5);
+  Kokkos::View<Scalar*, Layout, Device> x("x", 4), y("y", 4), tooLong("too long", 5);
+  const Scalar one = KokkosKernels::ArithTraits<Scalar>::one();
 
-  using mat_type = Kokkos::View<Scalar**, Layout, execution_space>;
-  using vec_type = Kokkos::View<Scalar*,  Layout, execution_space>;
-  using KAT_S    = KokkosKernels::ArithTraits<Scalar>;
-
-  execution_space space{};
-
-  mat_type A("matrix a", numRows, numRows);
-  vec_type X("vector x", numRows);
-  vec_type Y("vector y", numRows);
-
-  Kokkos::Random_XorShift64_Pool<execution_space> rand_pool(13718);
-  constexpr double max_val  = 10;
-  constexpr double max_valX = max_val;
-  constexpr double max_valY = max_val;
-  constexpr double max_valA = max_val;
-  {
-    Scalar randStart, randEnd;
-
-    TestUtils::getRandomBounds(max_valX, randStart, randEnd);
-    Kokkos::fill_random(space, X, rand_pool, randStart, randEnd);
-
-    TestUtils::getRandomBounds(max_valY, randStart, randEnd);
-    Kokkos::fill_random(space, Y, rand_pool, randStart, randEnd);
-
-    TestUtils::getRandomBounds(max_valA, randStart, randEnd);
-    Kokkos::fill_random(space, A, rand_pool, randStart, randEnd);
-  }
-
-  typename mat_type::host_mirror_type A_h    = Kokkos::create_mirror_view(A);
-  typename vec_type::host_mirror_type X_h    = Kokkos::create_mirror_view(X);
-  typename vec_type::host_mirror_type Y_h    = Kokkos::create_mirror_view(Y);
-  typename vec_type::host_mirror_type Yini_h = Kokkos::create_mirror(Y);
-  typename vec_type::host_mirror_type Yref_h = Kokkos::create_mirror(Y);
-  Kokkos::deep_copy(X_h, X);
-  Kokkos::deep_copy(Yini_h, Y);
-
-  std::string uplos = "UL";
-  std::vector<Scalar> betas ({KAT_S::zero(), KAT_S::one(), KAT_S::one()+KAT_S::one()});
-  std::vector<Scalar> alphas({KAT_S::zero(), KAT_S::one(), KAT_S::one()+KAT_S::one()});
-  const double tol = 10*(max_valA*max_valX)*numRows*KAT_S::eps();
-  for(char uplo : uplos) {
-    for(auto alpha : alphas) {
-      for(auto beta : betas) {
-	Kokkos::deep_copy(Y, Yini_h);
-	KokkosBlas::symv(space, &uplo, alpha, A, X, beta, Y);
-	Kokkos::deep_copy(Y_h, Y);
-
-	Kokkos::deep_copy(Yref_h, Yini_h);
-	serial_symv(&uplo, alpha, A_h, X_h, beta, Yref_h);
-
-	for(int rowIdx = 0; rowIdx < numRows; ++rowIdx) {
-	  EXPECT_NEAR_KK_REL(Y_h(rowIdx), Yref_h(rowIdx), tol) << "SYMV: Failed";
-	}
-      }
-    }
-  }
-}  // symv_large()
+  EXPECT_THROW(KokkosBlas::symv("N", one, A, x, one, y), std::runtime_error);
+  EXPECT_THROW(KokkosBlas::symv("U", one, rectangular, x, one, y), std::runtime_error);
+  EXPECT_THROW(KokkosBlas::symv("U", one, A, tooLong, one, y), std::runtime_error);
+  EXPECT_THROW(KokkosBlas::symv("U", one, A, x, one, tooLong), std::runtime_error);
+}
 
 }  // namespace Test
 
+template <class Scalar, class Layout, class Device>
+void test_symv_layout() {
+  using mat_type = Kokkos::View<Scalar**, Layout, Device>;
+  using vec_type = Kokkos::View<Scalar*, Layout, Device>;
+
+  Test::symv_analytic_test<Scalar, Layout, Device>();
+  Test::symv_invalid_args_test<Scalar, Layout, Device>();
+  for (int numRows : {0, 1, 17, 132, 1023}) {
+    Test::symv_random_test<mat_type, vec_type, vec_type, Device>(numRows);
+  }
+}
+
 template <class Scalar, class Device>
 void test_symv() {
-#if defined(KOKKOSKERNELS_INST_LAYOUTLEFT)
-  Test::symv_analytic_test<Scalar, Kokkos::LayoutLeft, Device>();
-
-  // Test::symv_large<Scalar, Kokkos::LayoutLeft, Device>(17);
-  // Test::symv_large<Scalar, Kokkos::LayoutLeft, Device>(942);
-  // Test::symv_large<Scalar, Kokkos::LayoutLeft, Device>(2539);
+#if defined(KOKKOSKERNELS_INST_LAYOUTLEFT) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS))
+  test_symv_layout<Scalar, Kokkos::LayoutLeft, Device>();
 #endif
 
-#if defined(KOKKOSKERNELS_INST_LAYOUTRIGHT)
-  Test::symv_analytic_test<Scalar, Kokkos::LayoutRight, Device>();
+#if defined(KOKKOSKERNELS_INST_LAYOUTRIGHT) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS))
+  test_symv_layout<Scalar, Kokkos::LayoutRight, Device>();
+#endif
 
-  // Test::symv_large<Scalar, Kokkos::LayoutRight, Device>(17);
-  // Test::symv_large<Scalar, Kokkos::LayoutRight, Device>(942);
-  // Test::symv_large<Scalar, Kokkos::LayoutRight, Device>(2539);
+#if !defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS)
+  // Strided vectors, then a strided matrix
+  using mat_ll     = Kokkos::View<Scalar**, Kokkos::LayoutLeft, Device>;
+  using mat_stride = Kokkos::View<Scalar**, Kokkos::LayoutStride, Device>;
+  using vec_ll     = Kokkos::View<Scalar*, Kokkos::LayoutLeft, Device>;
+  using vec_stride = Kokkos::View<Scalar*, Kokkos::LayoutStride, Device>;
+  Test::symv_random_test<mat_ll, vec_stride, vec_ll, Device>(132);
+  Test::symv_random_test<mat_ll, vec_ll, vec_stride, Device>(132);
+  Test::symv_random_test<mat_stride, vec_stride, vec_stride, Device>(132);
 #endif
 }
 
-#define KOKKOSKERNELS_EXECUTE_TEST(SCALAR, ORDINAL, OFFSET, DEVICE)		\
-  TEST_F(TestCategory,                                                          \
-         symv##_##SCALAR##_##ORDINAL##_##OFFSET##_##DEVICE) {                   \
-    test_symv<SCALAR, DEVICE>();                                                \
-  }
+#if defined(KOKKOSKERNELS_INST_HALF) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS) && !KOKKOS_HALF_T_IS_FLOAT)
+TEST_F(TestCategory, symv_half) { test_symv<Kokkos::Experimental::half_t, TestDevice>(); }
+#endif
 
-#define NO_TEST_COMPLEX
+#if defined(KOKKOSKERNELS_INST_FLOAT) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS))
+TEST_F(TestCategory, symv_float) { test_symv<float, TestDevice>(); }
+#endif
 
-#include <Test_Common_Test_All_Type_Combos.hpp>
+#if defined(KOKKOSKERNELS_INST_DOUBLE) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS))
+TEST_F(TestCategory, symv_double) { test_symv<double, TestDevice>(); }
+#endif
 
-#undef KOKKOSKERNELS_EXECUTE_TEST
-#undef NO_TEST_COMPLEX
+#if defined(KOKKOSKERNELS_INST_COMPLEX_FLOAT) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS))
+TEST_F(TestCategory, symv_complex_float) { test_symv<Kokkos::complex<float>, TestDevice>(); }
+#endif
+
+#if defined(KOKKOSKERNELS_INST_COMPLEX_DOUBLE) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS))
+TEST_F(TestCategory, symv_complex_double) { test_symv<Kokkos::complex<double>, TestDevice>(); }
+#endif
+
+#if defined(KOKKOSKERNELS_INST_INT) || \
+    (!defined(KOKKOSKERNELS_ETI_ONLY) && !defined(KOKKOSKERNELS_IMPL_CHECK_ETI_CALLS))
+TEST_F(TestCategory, symv_int) { test_symv<int, TestDevice>(); }
+#endif

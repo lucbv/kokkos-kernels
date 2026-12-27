@@ -104,14 +104,9 @@ inline cublasSideMode_t side_mode_kk_to_cublas(const char kkMode[]) {
   return side;
 }
 
-/// \brief This function converts KK uplo mode to cuBLAS uplo mode
-inline cublasFillMode_t fill_mode_kk_to_cublas(const char kkMode[]) {
-  cublasFillMode_t uplo;
-  if ((kkMode[0] == 'U') || (kkMode[0] == 'u'))
-    uplo = CUBLAS_FILL_MODE_UPPER;
-  else if ((kkMode[0] == 'L') || (kkMode[0] == 'l'))
-    uplo = CUBLAS_FILL_MODE_LOWER;
-  return uplo;
+/// \brief This function converts KK uplo mode to cuBLAS fill mode
+inline cublasFillMode_t fill_mode_kk_to_cublas(const char kkUplo) {
+  return ((kkUplo == 'U') || (kkUplo == 'u')) ? CUBLAS_FILL_MODE_UPPER : CUBLAS_FILL_MODE_LOWER;
 }
 
 }  // namespace Impl
@@ -223,15 +218,9 @@ inline rocblas_side side_mode_kk_to_rocblas(const char kkSide[]) {
   return side;
 }
 
-/// \brief This function converts KK uplo mode to cuBLAS uplo mode
-inline rocblas_fill fill_mode_kk_to_rocblas(const char kkMode[]) {
-  rocblas_fill uplo;
-  if ((kkMode[0] == 'U') || (kkMode[0] == 'u'))
-    uplo = rocblas_fill_upper;
-  else if ((kkMode[0] == 'L') || (kkMode[0] == 'l'))
-    uplo = rocblas_fill_lower;
-
-  return uplo;
+/// \brief This function converts KK uplo mode to rocBLAS fill mode
+inline rocblas_fill fill_mode_kk_to_rocblas(const char kkUplo) {
+  return ((kkUplo == 'U') || (kkUplo == 'u')) ? rocblas_fill_upper : rocblas_fill_lower;
 }
 
 }  // namespace Impl
@@ -255,6 +244,11 @@ inline oneapi::mkl::transpose mode_kk_to_onemkl(char mode_kk) {
     default:;
   }
   throw std::invalid_argument("Invalid mode for oneMKL (should be one of N, T, C)");
+}
+
+/// \brief This function converts KK uplo mode to oneMKL uplo mode
+inline oneapi::mkl::uplo fill_mode_kk_to_onemkl(const char kkUplo) {
+  return ((kkUplo == 'U') || (kkUplo == 'u')) ? oneapi::mkl::uplo::upper : oneapi::mkl::uplo::lower;
 }
 
 template <typename T, bool is_complex = false>
