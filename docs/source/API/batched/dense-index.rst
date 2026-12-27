@@ -24,7 +24,9 @@ API: Batched Dense (DLA)
    dense/batched_syr2
    dense/batched_syrk
    dense/batched_syr2k
+   dense/batched_symm
    dense/batched_symv
+   dense/batched_sypmv
    dense/batched_getrf
    dense/batched_getrs
    dense/batched_gbtrf
@@ -203,9 +205,13 @@ BLAS 2
      - --
      - --
    * - SPMV
-     - --
-     - --
-     - --
+     - :doc:`SerialSypmv <dense/batched_sypmv>`
+     - :doc:`TeamSypmv <dense/batched_sypmv>`
+     - :doc:`TeamVectorSypmv <dense/batched_sypmv>`
+   * - HPMV
+     - :doc:`SerialSypmv <dense/batched_sypmv>`
+     - :doc:`TeamSypmv <dense/batched_sypmv>`
+     - :doc:`TeamVectorSypmv <dense/batched_sypmv>`
    * - TRMV
      - :doc:`SerialTrmv <dense/batched_trmv>`
      - --
@@ -283,9 +289,9 @@ BLAS 3
      - `TeamGemm`
      - `TeamVectorGemm`
    * - SYMM
-     - --
-     - --
-     - --
+     - :doc:`SerialSymm <dense/batched_symm>`
+     - :doc:`TeamSymm <dense/batched_symm>`
+     - :doc:`TeamVectorSymm <dense/batched_symm>`
    * - SYRK
      - :doc:`SerialSyrk <dense/batched_syrk>`
      - :doc:`TeamSyrk <dense/batched_syrk>`
@@ -295,9 +301,9 @@ BLAS 3
      - :doc:`TeamSyr2k <dense/batched_syr2k>`
      - :doc:`TeamVectorSyr2k <dense/batched_syr2k>`
    * - HEMM
-     - --
-     - --
-     - --
+     - :doc:`SerialSymm <dense/batched_symm>`
+     - :doc:`TeamSymm <dense/batched_symm>`
+     - :doc:`TeamVectorSymm <dense/batched_symm>`
    * - HERK
      - :doc:`SerialSyrk <dense/batched_syrk>`
      - :doc:`TeamSyrk <dense/batched_syrk>`
