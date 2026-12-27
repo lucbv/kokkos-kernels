@@ -89,7 +89,7 @@ void symv_analytic_test() {
 // Compare with the reference implementation using random values. The triangle
 // that should not be referenced is filled with NaN.
 template <class ViewTypeA, class ViewTypeX, class ViewTypeY, class Device>
-void symv_random_test(const int numRows) {
+void symv_test(const int numRows) {
   using execution_space = typename Device::execution_space;
   using Scalar          = typename ViewTypeA::non_const_value_type;
   using KAT_S           = KokkosKernels::ArithTraits<Scalar>;
@@ -205,7 +205,7 @@ void test_symv_layout() {
   Test::symv_analytic_test<Scalar, Layout, Device>();
   Test::symv_invalid_args_test<Scalar, Layout, Device>();
   for (int numRows : {0, 1, 17, 132, 1023}) {
-    Test::symv_random_test<mat_type, vec_type, vec_type, Device>(numRows);
+    Test::symv_test<mat_type, vec_type, vec_type, Device>(numRows);
   }
 }
 
@@ -227,9 +227,9 @@ void test_symv() {
   using mat_stride = Kokkos::View<Scalar**, Kokkos::LayoutStride, Device>;
   using vec_ll     = Kokkos::View<Scalar*, Kokkos::LayoutLeft, Device>;
   using vec_stride = Kokkos::View<Scalar*, Kokkos::LayoutStride, Device>;
-  Test::symv_random_test<mat_ll, vec_stride, vec_ll, Device>(132);
-  Test::symv_random_test<mat_ll, vec_ll, vec_stride, Device>(132);
-  Test::symv_random_test<mat_stride, vec_stride, vec_stride, Device>(132);
+  Test::symv_test<mat_ll, vec_stride, vec_ll, Device>(132);
+  Test::symv_test<mat_ll, vec_ll, vec_stride, Device>(132);
+  Test::symv_test<mat_stride, vec_stride, vec_stride, Device>(132);
 #endif
 }
 

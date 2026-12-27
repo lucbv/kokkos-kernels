@@ -9,7 +9,7 @@
 namespace KokkosBlas {
 namespace Impl {
 // Specialization struct which defines whether a specialization exists
-template <class ExecutionSpace, class AT, class XT, class YT>
+template <class ExecutionSpace, class AViewType, class XViewType, class YViewType>
 struct symv_tpl_spec_avail {
   enum : bool { value = false };
 };

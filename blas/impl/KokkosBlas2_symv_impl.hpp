@@ -26,7 +26,7 @@ using symv_accum_t =
 // The functor parallelizes over rows of the symmetric matrix A. The part of
 // row i that is outside of the referenced triangle is read from column i.
 template <class AViewType, class XViewType, class YViewType,
-          int alphaPreset,  // 0 or 1 are specific values; -1 means general
+          int alphaPreset,  // 1 is a specific value; -1 means general
           int betaPreset,   // 0 or 1 are specific values; -1 means general
           class IndexType>
 struct SingleLevelSYMV {
@@ -34,67 +34,62 @@ struct SingleLevelSYMV {
   using BetaCoeffType  = typename YViewType::non_const_value_type;
   using AccumScalar    = symv_accum_t<YViewType>;
 
-  static_assert(alphaPreset == 0 || alphaPreset == 1 || alphaPreset == -1,
-                "Invalid alphaPreset value; valid values are 0, 1, and -1.");
+  static_assert(alphaPreset == 1 || alphaPreset == -1, "Invalid alphaPreset value; valid values are 1 and -1.");
   static_assert(betaPreset == 0 || betaPreset == 1 || betaPreset == -1,
                 "Invalid betaPreset value; valid values are 0, 1, and -1.");
 
   SingleLevelSYMV(const AlphaCoeffType& alpha, const AViewType& A, const XViewType& x, const BetaCoeffType& beta,
                   const YViewType& y)
-      : alpha_(alpha), A_(A), x_(x), beta_(beta), y_(y) {}
+      : m_alpha(alpha), m_A(A), m_x(x), m_beta(beta), m_y(y) {}
 
   KOKKOS_INLINE_FUNCTION AccumScalar scaledY(const IndexType i) const {
     if constexpr (betaPreset == 0) {
       return KokkosKernels::ArithTraits<AccumScalar>::zero();
     } else if constexpr (betaPreset == 1) {
-      return AccumScalar(y_(i));
+      return AccumScalar(m_y(i));
     } else {
-      return beta_ * AccumScalar(y_(i));
+      return m_beta * AccumScalar(m_y(i));
     }
   }
 
   KOKKOS_INLINE_FUNCTION AccumScalar scaledA(const IndexType i, const IndexType j) const {
     if constexpr (alphaPreset == 1) {
-      return AccumScalar(A_(i, j));
+      return AccumScalar(m_A(i, j));
     } else {
-      return alpha_ * AccumScalar(A_(i, j));
+      return m_alpha * AccumScalar(m_A(i, j));
     }
   }
 
   KOKKOS_INLINE_FUNCTION void operator()(const SymvUpperTag, const IndexType i) const {
-    AccumScalar y_i = scaledY(i);
-    if constexpr (alphaPreset != 0) {
-      const IndexType N = A_.extent(0);
-      for (IndexType j = 0; j < i; ++j) {
-        y_i += scaledA(j, i) * x_(j);
-      }
-      for (IndexType j = i; j < N; ++j) {
-        y_i += scaledA(i, j) * x_(j);
-      }
+    AccumScalar y_i   = scaledY(i);
+    const IndexType N = m_A.extent(0);
+    for (IndexType j = 0; j < i; ++j) {
+      y_i += scaledA(j, i) * m_x(j);
     }
-    y_(i) = y_i;
+    for (IndexType j = i; j < N; ++j) {
+      y_i += scaledA(i, j) * m_x(j);
+    }
+    m_y(i) = y_i;
   }
 
   KOKKOS_INLINE_FUNCTION void operator()(const SymvLowerTag, const IndexType i) const {
-    AccumScalar y_i = scaledY(i);
-    if constexpr (alphaPreset != 0) {
-      const IndexType N = A_.extent(0);
-      for (IndexType j = 0; j <= i; ++j) {
-        y_i += scaledA(i, j) * x_(j);
-      }
-      for (IndexType j = i + 1; j < N; ++j) {
-        y_i += scaledA(j, i) * x_(j);
-      }
+    AccumScalar y_i   = scaledY(i);
+    const IndexType N = m_A.extent(0);
+    for (IndexType j = 0; j <= i; ++j) {
+      y_i += scaledA(i, j) * m_x(j);
     }
-    y_(i) = y_i;
+    for (IndexType j = i + 1; j < N; ++j) {
+      y_i += scaledA(j, i) * m_x(j);
+    }
+    m_y(i) = y_i;
   }
 
  private:
-  AlphaCoeffType alpha_;
-  typename AViewType::const_type A_;
-  typename XViewType::const_type x_;
-  BetaCoeffType beta_;
-  YViewType y_;
+  AlphaCoeffType m_alpha;
+  typename AViewType::const_type m_A;
+  typename XViewType::const_type m_x;
+  BetaCoeffType m_beta;
+  YViewType m_y;
 };
 
 // Launch the single-level functor for the given alpha and beta presets.
@@ -146,7 +141,7 @@ struct TwoLevelSYMV {
 
   TwoLevelSYMV(const AlphaCoeffType& alpha, const AViewType& A, const XViewType& x, const BetaCoeffType& beta,
                const YViewType& y)
-      : alpha_(alpha), A_(A), x_(x), beta_(beta), y_(y) {}
+      : m_alpha(alpha), m_A(A), m_x(x), m_beta(beta), m_y(y) {}
 
   KOKKOS_INLINE_FUNCTION void operator()(const SymvUpperTag, const member_type& team) const { apply<true>(team); }
 
@@ -155,7 +150,7 @@ struct TwoLevelSYMV {
  private:
   template <bool isUpper>
   KOKKOS_INLINE_FUNCTION void apply(const member_type& team) const {
-    const IndexType N = A_.extent(0);
+    const IndexType N = m_A.extent(0);
     const IndexType i = team.league_rank();
 
     AccumScalar val = KokkosKernels::ArithTraits<AccumScalar>::zero();
@@ -164,24 +159,24 @@ struct TwoLevelSYMV {
         [&](const IndexType j, AccumScalar& update) {
           // (i, j) is in the referenced triangle, otherwise use (j, i)
           const bool stored = isUpper ? (i <= j) : (j <= i);
-          update += AccumScalar(stored ? A_(i, j) : A_(j, i)) * x_(j);
+          update += AccumScalar(stored ? m_A(i, j) : m_A(j, i)) * m_x(j);
         },
         val);
 
     Kokkos::single(Kokkos::PerTeam(team), [&]() {
-      if (beta_ == KokkosKernels::ArithTraits<BetaCoeffType>::zero()) {
-        y_(i) = y_value_type(alpha_ * val);
+      if (m_beta == KokkosKernels::ArithTraits<BetaCoeffType>::zero()) {
+        m_y(i) = y_value_type(m_alpha * val);
       } else {
-        y_(i) = y_value_type(beta_ * AccumScalar(y_(i)) + alpha_ * val);
+        m_y(i) = y_value_type(m_beta * AccumScalar(m_y(i)) + m_alpha * val);
       }
     });
   }
 
-  AlphaCoeffType alpha_;
-  typename AViewType::const_type A_;
-  typename XViewType::const_type x_;
-  BetaCoeffType beta_;
-  YViewType y_;
+  AlphaCoeffType m_alpha;
+  typename AViewType::const_type m_A;
+  typename XViewType::const_type m_x;
+  BetaCoeffType m_beta;
+  YViewType m_y;
 };
 
 // Two-level parallel version of SYMV, alpha is not zero.
@@ -195,24 +190,12 @@ void twoLevelSymv(const ExecutionSpace& space, typename AViewType::const_value_t
 }
 
 // Use the single-level (Range) or two-level (Team) implementation, depending
-// on whether the execution space is a CPU or a GPU.
+// on whether the execution space is a CPU or a GPU. The case where alpha is
+// zero is handled by KokkosBlas::symv.
 template <class IndexType, class ExecutionSpace, class AViewType, class XViewType, class YViewType>
 void generalSymvImpl(const ExecutionSpace& space, const char uplo[], typename AViewType::const_value_type& alpha,
                      const AViewType& A, const XViewType& x, typename YViewType::const_value_type& beta,
                      const YViewType& y) {
-  using KAT_A = KokkosKernels::ArithTraits<typename AViewType::non_const_value_type>;
-  using KAT_Y = KokkosKernels::ArithTraits<typename YViewType::non_const_value_type>;
-
-  // When alpha is zero, A and x are not referenced: y := beta*y
-  if (alpha == KAT_A::zero()) {
-    if (beta == KAT_Y::zero()) {
-      Kokkos::deep_copy(space, y, KAT_Y::zero());
-    } else if (beta != KAT_Y::one()) {
-      launchSingleLevelSymv<SymvUpperTag, 0, -1, IndexType>(space, alpha, A, x, beta, y);
-    }
-    return;
-  }
-
   const bool isUpper = (uplo[0] == 'U') || (uplo[0] == 'u');
   if constexpr (KokkosKernels::Impl::is_gpu_exec_space_v<ExecutionSpace>) {
     if (isUpper) {

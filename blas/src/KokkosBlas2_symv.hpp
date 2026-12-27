@@ -7,7 +7,9 @@
 /// \file KokkosBlas2_symv.hpp
 /// \brief BLAS 2 Symmetric Matrix-Vector multiplication kernel.
 
+#include <KokkosBlas1_scal.hpp>
 #include <KokkosBlas2_symv_spec.hpp>
+#include <KokkosKernels_ArithTraits.hpp>
 #include <KokkosKernels_helpers.hpp>
 #include <KokkosKernels_Error.hpp>
 #include <sstream>
@@ -41,15 +43,14 @@ template <class ExecutionSpace, class AViewType, class XViewType, class YViewTyp
 void symv(const ExecutionSpace& space, const char uplo[], typename AViewType::const_value_type& alpha,
           const AViewType& A, const XViewType& x, typename YViewType::const_value_type& beta, const YViewType& y) {
   static_assert(Kokkos::is_execution_space_v<ExecutionSpace>,
-                "KokkosBlas::symv: ExecutionSpace must be a valid Kokkos "
-                "execution space.");
+                "KokkosBlas::symv: ExecutionSpace must be a valid Kokkos execution space.");
   static_assert(Kokkos::is_view_v<AViewType>, "KokkosBlas::symv: AViewType must be a Kokkos::View.");
   static_assert(Kokkos::is_view_v<XViewType>, "KokkosBlas::symv: XViewType must be a Kokkos::View.");
   static_assert(Kokkos::is_view_v<YViewType>, "KokkosBlas::symv: YViewType must be a Kokkos::View.");
   static_assert(static_cast<int>(AViewType::rank()) == 2, "KokkosBlas::symv: AViewType must have rank 2.");
   static_assert(static_cast<int>(XViewType::rank()) == 1, "KokkosBlas::symv: XViewType must have rank 1.");
   static_assert(static_cast<int>(YViewType::rank()) == 1, "KokkosBlas::symv: YViewType must have rank 1.");
-  static_assert(std::is_same_v<typename YViewType::value_type, typename YViewType::non_const_value_type>,
+  static_assert(!std::is_const_v<typename YViewType::value_type>,
                 "KokkosBlas::symv: YViewType must have non-const values.");
   static_assert(Kokkos::SpaceAccessibility<ExecutionSpace, typename AViewType::memory_space>::accessible,
                 "KokkosBlas::symv: AViewType must be accessible from ExecutionSpace");
@@ -75,6 +76,18 @@ void symv(const ExecutionSpace& space, const char uplo[], typename AViewType::co
 
   // Nothing to update
   if (y.extent(0) == 0) return;
+
+  // A and x are not referenced when alpha is zero: y = beta*y
+  if (alpha == KokkosKernels::ArithTraits<typename AViewType::non_const_value_type>::zero()) {
+    using KAT_Y = KokkosKernels::ArithTraits<typename YViewType::non_const_value_type>;
+    if (beta == KAT_Y::zero()) {
+      // Some TPLs propagate NaN and Inf in scal when beta is zero, but y may not be initialized
+      Kokkos::deep_copy(space, y, KAT_Y::zero());
+    } else {
+      KokkosBlas::scal(space, y, beta, y);
+    }
+    return;
+  }
 
   using ALayout = typename AViewType::array_layout;
 

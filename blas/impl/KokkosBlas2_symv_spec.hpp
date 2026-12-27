@@ -5,7 +5,7 @@
 
 #include "KokkosKernels_config.h"
 #include "Kokkos_Core.hpp"
-#include "KokkosKernels_InnerProductSpaceTraits.hpp"
+#include <Kokkos_Profiling_ScopedRegion.hpp>
 
 #include <climits>
 #include <cstdint>
@@ -17,7 +17,7 @@
 namespace KokkosBlas {
 namespace Impl {
 // Specialization struct which defines whether a specialization exists
-template <class ExecutionSpace, class XMV, class YMV, class ZMV>
+template <class ExecutionSpace, class AViewType, class XViewType, class YViewType>
 struct symv_eti_spec_avail {
   enum : bool { value = false };
 };
@@ -67,15 +67,14 @@ struct SYMV<ExecutionSpace, AViewType, XViewType, YViewType, false, KOKKOSKERNEL
   static void symv(const ExecutionSpace& space, const char uplo[], typename AViewType::const_value_type& alpha,
                    const AViewType& A, const XViewType& x, typename YViewType::const_value_type& beta,
                    const YViewType& y) {
-    Kokkos::Profiling::pushRegion(KOKKOSKERNELS_IMPL_COMPILE_LIBRARY ? "KokkosBlas::symv[ETI]"
-                                                                     : "KokkosBlas::symv[noETI]");
+    Kokkos::Profiling::ScopedRegion region(KOKKOSKERNELS_IMPL_COMPILE_LIBRARY ? "KokkosBlas::symv[ETI]"
+                                                                              : "KokkosBlas::symv[noETI]");
     // Prefer int as the index type, but use a larger type if needed.
     if (A.extent(0) < static_cast<size_t>(INT_MAX)) {
       generalSymvImpl<int>(space, uplo, alpha, A, x, beta, y);
     } else {
       generalSymvImpl<int64_t>(space, uplo, alpha, A, x, beta, y);
     }
-    Kokkos::Profiling::popRegion();
   }
 };
 #endif

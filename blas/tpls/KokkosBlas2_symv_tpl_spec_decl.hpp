@@ -4,6 +4,7 @@
 #ifndef KOKKOSBLAS2_SYMV_TPL_SPEC_DECL_HPP_
 #define KOKKOSBLAS2_SYMV_TPL_SPEC_DECL_HPP_
 
+#include <Kokkos_Profiling_ScopedRegion.hpp>
 #include <KokkosKernels_ArithTraits.hpp>
 
 namespace KokkosBlas {
@@ -14,7 +15,7 @@ namespace Impl {
 template <class Layout>
 char symvColumnMajorUplo(const char uplo[]) {
   const bool isUpper = (uplo[0] == 'U') || (uplo[0] == 'u');
-  return (isUpper != std::is_same_v<Layout, Kokkos::LayoutRight>) ? 'U' : 'L';
+  return (isUpper == std::is_same_v<Layout, Kokkos::LayoutLeft>) ? 'U' : 'L';
 }
 
 // Distance between two consecutive columns (LayoutLeft) or rows (LayoutRight).
@@ -37,7 +38,8 @@ void blasSymvWrapper(const char uplo[], typename AViewType::const_value_type& al
                      const XViewType& x, typename YViewType::const_value_type& beta, const YViewType& y) {
   using Scalar = typename AViewType::non_const_value_type;
 
-  Kokkos::Profiling::pushRegion("KokkosBlas::symv[TPL_BLAS," + KokkosKernels::ArithTraits<Scalar>::name() + "]");
+  Kokkos::Profiling::ScopedRegion region("KokkosBlas::symv[TPL_BLAS," + KokkosKernels::ArithTraits<Scalar>::name() +
+                                         "]");
   const char blasUplo  = symvColumnMajorUplo<typename AViewType::array_layout>(uplo);
   const KK_INT N       = static_cast<KK_INT>(A.extent(0));
   const KK_INT LDA     = static_cast<KK_INT>(symvLeadingDimension(A));
@@ -52,7 +54,6 @@ void blasSymvWrapper(const char uplo[], typename AViewType::const_value_type& al
   } else {
     HostBlas<Scalar>::symv(blasUplo, N, alpha, A.data(), LDA, x.data(), one, beta, y.data(), one);
   }
-  Kokkos::Profiling::popRegion();
 }
 
 #define KOKKOSBLAS2_SYMV_BLAS(SCALAR, LAYOUT)                                                                       \
@@ -101,7 +102,8 @@ void cublasSymvWrapper(const Kokkos::Cuda& space, const char uplo[], typename AV
                        const YViewType& y) {
   using Scalar = typename AViewType::non_const_value_type;
 
-  Kokkos::Profiling::pushRegion("KokkosBlas::symv[TPL_CUBLAS," + KokkosKernels::ArithTraits<Scalar>::name() + "]");
+  Kokkos::Profiling::ScopedRegion region("KokkosBlas::symv[TPL_CUBLAS," + KokkosKernels::ArithTraits<Scalar>::name() +
+                                         "]");
   const cublasFillMode_t fill = fill_mode_kk_to_cublas(symvColumnMajorUplo<typename AViewType::array_layout>(uplo));
   const int N                 = static_cast<int>(A.extent(0));
   const int LDA               = static_cast<int>(symvLeadingDimension(A));
@@ -128,7 +130,6 @@ void cublasSymvWrapper(const Kokkos::Cuda& space, const char uplo[], typename AV
         one, reinterpret_cast<const cuDoubleComplex*>(&beta), reinterpret_cast<cuDoubleComplex*>(y.data()), one));
   }
   KOKKOSBLAS_IMPL_CUBLAS_SAFE_CALL(cublasSetStream(s.handle, NULL));
-  Kokkos::Profiling::popRegion();
 }
 
 #define KOKKOSBLAS2_SYMV_CUBLAS(SCALAR, LAYOUT)                                                                      \
@@ -174,7 +175,8 @@ void rocblasSymvWrapper(const Kokkos::HIP& space, const char uplo[], typename AV
                         const YViewType& y) {
   using Scalar = typename AViewType::non_const_value_type;
 
-  Kokkos::Profiling::pushRegion("KokkosBlas::symv[TPL_ROCBLAS," + KokkosKernels::ArithTraits<Scalar>::name() + "]");
+  Kokkos::Profiling::ScopedRegion region("KokkosBlas::symv[TPL_ROCBLAS," + KokkosKernels::ArithTraits<Scalar>::name() +
+                                         "]");
   const rocblas_fill fill   = fill_mode_kk_to_rocblas(symvColumnMajorUplo<typename AViewType::array_layout>(uplo));
   const rocblas_int N       = static_cast<rocblas_int>(A.extent(0));
   const rocblas_int LDA     = static_cast<rocblas_int>(symvLeadingDimension(A));
@@ -205,7 +207,6 @@ void rocblasSymvWrapper(const Kokkos::HIP& space, const char uplo[], typename AV
                                                     reinterpret_cast<rocblas_double_complex*>(y.data()), one));
   }
   KOKKOSBLAS_IMPL_ROCBLAS_SAFE_CALL(rocblas_set_stream(s.handle, NULL));
-  Kokkos::Profiling::popRegion();
 }
 
 #define KOKKOSBLAS2_SYMV_ROCBLAS(SCALAR, LAYOUT)                                                                    \
@@ -253,7 +254,8 @@ void onemklSymvWrapper(const Kokkos::SYCL& space, const char uplo[], typename AV
                        const YViewType& y) {
   using Scalar = typename AViewType::non_const_value_type;
 
-  Kokkos::Profiling::pushRegion("KokkosBlas::symv[TPL_ONEMKL," + KokkosKernels::ArithTraits<Scalar>::name() + "]");
+  Kokkos::Profiling::ScopedRegion region("KokkosBlas::symv[TPL_ONEMKL," + KokkosKernels::ArithTraits<Scalar>::name() +
+                                         "]");
   // Same precaution as in gemv: do not rely on oneMKL to ignore y when beta is zero
   if (beta == KokkosKernels::ArithTraits<Scalar>::zero()) {
     Kokkos::deep_copy(space, y, KokkosKernels::ArithTraits<Scalar>::zero());
@@ -274,7 +276,6 @@ void onemklSymvWrapper(const Kokkos::SYCL& space, const char uplo[], typename AV
   } else {
     oneapi::mkl::blas::column_major::symv(space.sycl_queue(), fill, N, alpha_val, a, LDA, b, 1, beta_val, c, 1);
   }
-  Kokkos::Profiling::popRegion();
 }
 
 #define KOKKOSBLAS2_SYMV_ONEMKL(SCALAR, LAYOUT)                                                                      \
