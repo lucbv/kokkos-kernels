@@ -304,6 +304,24 @@ void F77_BLAS_MANGLE(zgemm, ZGEMM)(const char*, const char*, KK_INT*, KK_INT*, K
                                    /* */ std::complex<double>*, KK_INT*);
 
 ///
+/// Symm
+///
+void F77_BLAS_MANGLE(ssymm, SSYMM)(const char*, const char*, KK_INT*, KK_INT*, const float*, const float*, KK_INT*,
+                                   const float*, KK_INT*, const float*,
+                                   /* */ float*, KK_INT*);
+void F77_BLAS_MANGLE(dsymm, DSYMM)(const char*, const char*, KK_INT*, KK_INT*, const double*, const double*, KK_INT*,
+                                   const double*, KK_INT*, const double*,
+                                   /* */ double*, KK_INT*);
+void F77_BLAS_MANGLE(csymm, CSYMM)(const char*, const char*, KK_INT*, KK_INT*, const std::complex<float>*,
+                                   const std::complex<float>*, KK_INT*, const std::complex<float>*, KK_INT*,
+                                   const std::complex<float>*,
+                                   /* */ std::complex<float>*, KK_INT*);
+void F77_BLAS_MANGLE(zsymm, ZSYMM)(const char*, const char*, KK_INT*, KK_INT*, const std::complex<double>*,
+                                   const std::complex<double>*, KK_INT*, const std::complex<double>*, KK_INT*,
+                                   const std::complex<double>*,
+                                   /* */ std::complex<double>*, KK_INT*);
+
+///
 /// Herk
 ///
 
@@ -450,6 +468,11 @@ void F77_BLAS_MANGLE(zscal, ZSCAL)(const KK_INT* N, const std::complex<double>* 
 #define F77_FUNC_DGEMM F77_BLAS_MANGLE(dgemm, DGEMM)
 #define F77_FUNC_CGEMM F77_BLAS_MANGLE(cgemm, CGEMM)
 #define F77_FUNC_ZGEMM F77_BLAS_MANGLE(zgemm, ZGEMM)
+
+#define F77_FUNC_SSYMM F77_BLAS_MANGLE(ssymm, SSYMM)
+#define F77_FUNC_DSYMM F77_BLAS_MANGLE(dsymm, DSYMM)
+#define F77_FUNC_CSYMM F77_BLAS_MANGLE(csymm, CSYMM)
+#define F77_FUNC_ZSYMM F77_BLAS_MANGLE(zsymm, ZSYMM)
 
 #define F77_FUNC_SSYRK F77_BLAS_MANGLE(ssyrk, SSYRK)
 #define F77_FUNC_DSYRK F77_BLAS_MANGLE(dsyrk, DSYRK)
@@ -635,6 +658,19 @@ void HostBlas<float>::gemm(const char transa, const char transb, KK_INT m, KK_IN
   cblas_sgemm(acc_order, acc_transa, acc_transb, m, n, k, alpha, a, lda, b, ldb, beta, c, ldc);
 #else
   F77_FUNC_SGEMM(&transa, &transb, &m, &n, &k, &alpha, a, &lda, b, &ldb, &beta, c, &ldc);
+#endif
+}
+template <>
+void HostBlas<float>::symm(const char side, const char uplo, KK_INT m, KK_INT n, const float alpha, const float* a,
+                           KK_INT lda, const float* b, KK_INT ldb, const float beta,
+                           /* */ float* c, KK_INT ldc) {
+#if defined(KOKKOSKERNELS_ENABLE_TPL_ACCELERATE)
+  enum CBLAS_ORDER acc_order = CblasColMajor;
+  auto acc_side              = kk_to_accelerate_side(side);
+  auto acc_uplo              = kk_to_accelerate_uplo(uplo);
+  cblas_ssymm(acc_order, acc_side, acc_uplo, m, n, alpha, a, lda, b, ldb, beta, c, ldc);
+#else
+  F77_FUNC_SSYMM(&side, &uplo, &m, &n, &alpha, a, &lda, b, &ldb, &beta, c, &ldc);
 #endif
 }
 template <>
@@ -845,6 +881,19 @@ void HostBlas<double>::gemm(const char transa, const char transb, KK_INT m, KK_I
   cblas_dgemm(acc_order, acc_transa, acc_transb, m, n, k, alpha, a, lda, b, ldb, beta, c, ldc);
 #else
   F77_FUNC_DGEMM(&transa, &transb, &m, &n, &k, &alpha, a, &lda, b, &ldb, &beta, c, &ldc);
+#endif
+}
+template <>
+void HostBlas<double>::symm(const char side, const char uplo, KK_INT m, KK_INT n, const double alpha, const double* a,
+                            KK_INT lda, const double* b, KK_INT ldb, const double beta,
+                            /* */ double* c, KK_INT ldc) {
+#if defined(KOKKOSKERNELS_ENABLE_TPL_ACCELERATE)
+  enum CBLAS_ORDER acc_order = CblasColMajor;
+  auto acc_side              = kk_to_accelerate_side(side);
+  auto acc_uplo              = kk_to_accelerate_uplo(uplo);
+  cblas_dsymm(acc_order, acc_side, acc_uplo, m, n, alpha, a, lda, b, ldb, beta, c, ldc);
+#else
+  F77_FUNC_DSYMM(&side, &uplo, &m, &n, &alpha, a, &lda, b, &ldb, &beta, c, &ldc);
 #endif
 }
 template <>
@@ -1074,6 +1123,20 @@ void HostBlas<std::complex<float> >::gemm(const char transa, const char transb, 
 #else
   F77_FUNC_CGEMM(&transa, &transb, &m, &n, &k, &alpha, (const std::complex<float>*)a, &lda,
                  (const std::complex<float>*)b, &ldb, &beta, (std::complex<float>*)c, &ldc);
+#endif
+}
+template <>
+void HostBlas<std::complex<float> >::symm(const char side, const char uplo, KK_INT m, KK_INT n,
+                                          const std::complex<float> alpha, const std::complex<float>* a, KK_INT lda,
+                                          const std::complex<float>* b, KK_INT ldb, const std::complex<float> beta,
+                                          /* */ std::complex<float>* c, KK_INT ldc) {
+#if defined(KOKKOSKERNELS_ENABLE_TPL_ACCELERATE)
+  enum CBLAS_ORDER acc_order = CblasColMajor;
+  auto acc_side              = kk_to_accelerate_side(side);
+  auto acc_uplo              = kk_to_accelerate_uplo(uplo);
+  cblas_csymm(acc_order, acc_side, acc_uplo, m, n, &alpha, a, lda, b, ldb, &beta, c, ldc);
+#else
+  F77_FUNC_CSYMM(&side, &uplo, &m, &n, &alpha, a, &lda, b, &ldb, &beta, c, &ldc);
 #endif
 }
 template <>
@@ -1323,6 +1386,20 @@ void HostBlas<std::complex<double> >::gemm(const char transa, const char transb,
 #else
   F77_FUNC_ZGEMM(&transa, &transb, &m, &n, &k, &alpha, (const std::complex<double>*)a, &lda,
                  (const std::complex<double>*)b, &ldb, &beta, (std::complex<double>*)c, &ldc);
+#endif
+}
+template <>
+void HostBlas<std::complex<double> >::symm(const char side, const char uplo, KK_INT m, KK_INT n,
+                                           const std::complex<double> alpha, const std::complex<double>* a, KK_INT lda,
+                                           const std::complex<double>* b, KK_INT ldb, const std::complex<double> beta,
+                                           /* */ std::complex<double>* c, KK_INT ldc) {
+#if defined(KOKKOSKERNELS_ENABLE_TPL_ACCELERATE)
+  enum CBLAS_ORDER acc_order = CblasColMajor;
+  auto acc_side              = kk_to_accelerate_side(side);
+  auto acc_uplo              = kk_to_accelerate_uplo(uplo);
+  cblas_zsymm(acc_order, acc_side, acc_uplo, m, n, &alpha, a, lda, b, ldb, &beta, c, ldc);
+#else
+  F77_FUNC_ZSYMM(&side, &uplo, &m, &n, &alpha, a, &lda, b, &ldb, &beta, c, &ldc);
 #endif
 }
 template <>

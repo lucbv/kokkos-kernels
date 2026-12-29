@@ -104,6 +104,11 @@ inline cublasSideMode_t side_mode_kk_to_cublas(const char kkMode[]) {
   return side;
 }
 
+/// \brief This function converts KK uplo mode to cuBLAS fill mode
+inline cublasFillMode_t fill_mode_kk_to_cublas(const char kkUplo) {
+  return ((kkUplo == 'U') || (kkUplo == 'u')) ? CUBLAS_FILL_MODE_UPPER : CUBLAS_FILL_MODE_LOWER;
+}
+
 }  // namespace Impl
 }  // namespace KokkosBlas
 #endif  // KOKKOSKERNELS_ENABLE_TPL_CUBLAS
@@ -213,6 +218,11 @@ inline rocblas_side side_mode_kk_to_rocblas(const char kkSide[]) {
   return side;
 }
 
+/// \brief This function converts KK uplo mode to rocBLAS fill mode
+inline rocblas_fill fill_mode_kk_to_rocblas(const char kkUplo) {
+  return ((kkUplo == 'U') || (kkUplo == 'u')) ? rocblas_fill_upper : rocblas_fill_lower;
+}
+
 }  // namespace Impl
 }  // namespace KokkosBlas
 
@@ -236,6 +246,11 @@ inline oneapi::mkl::transpose mode_kk_to_onemkl(char mode_kk) {
   throw std::invalid_argument("Invalid mode for oneMKL (should be one of N, T, C)");
 }
 
+/// \brief This function converts KK uplo mode to oneMKL uplo mode
+inline oneapi::mkl::uplo fill_mode_kk_to_onemkl(const char kkUplo) {
+  return ((kkUplo == 'U') || (kkUplo == 'u')) ? oneapi::mkl::uplo::upper : oneapi::mkl::uplo::lower;
+}
+
 template <typename T, bool is_complex = false>
 struct kokkos_to_std_type_map {
   using type = T;
@@ -246,6 +261,11 @@ template <typename T>
 struct kokkos_to_std_type_map<T, true> {
   using type = std::complex<typename KokkosKernels::ArithTraits<T>::mag_type>;
 };
+
+/// \brief This function converts KK side mode to oneMKL side mode
+inline oneapi::mkl::side side_mode_kk_to_onemkl(const char kkSide) {
+  return ((kkSide == 'L') || (kkSide == 'l')) ? oneapi::mkl::side::left : oneapi::mkl::side::right;
+}
 
 }  // namespace Impl
 }  // namespace KokkosBlas

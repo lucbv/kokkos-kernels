@@ -35,6 +35,7 @@ API: BLAS
    blas/blas2_syr2
 
    blas/blas3_gemm
+   blas/blas3_symm
    blas/blas3_trmm
    blas/blas3_trsm
 
@@ -413,12 +414,12 @@ BLAS 3
      - X
      - X
    * - SYMM
-     - --
-     - --
-     - --
-     - --
-     - --
-     - --
+     - :doc:`symm(side,uplo,a,A,B,b,C) <blas/blas3_symm>`
+     - X
+     - X
+     - X
+     - X
+     - X
    * - SYRK
      - --
      - --
