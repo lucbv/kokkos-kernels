@@ -7,14 +7,17 @@
 /// \file KokkosBlas3_symm.hpp
 /// \brief BLAS 3 Symmetric Matrix-Matrix multiplication kernel.
 
-#include <KokkosBlas3_symm_spec.hpp>
 #include <KokkosBlas1_scal.hpp>
+#include <KokkosBlas3_symm_spec.hpp>
+#include <KokkosKernels_ArithTraits.hpp>
 #include <KokkosKernels_helpers.hpp>
 #include <KokkosKernels_Error.hpp>
+#include <sstream>
+#include <type_traits>
 
 namespace KokkosBlas {
 
-/// \brief Dense symmetric matrix-matrix multiply: C = beta*C + alpha*A*B or C = beta*C + alphaB*A.
+/// \brief Dense symmetric matrix-matrix multiply: C = beta*C + alpha*A*B or C = beta*C + alpha*B*A.
 ///
 /// Only the triangle of A selected by uplo is referenced, the other one is
 /// deduced by symmetry. For complex scalars A is symmetric, not Hermitian: no
@@ -28,19 +31,21 @@ namespace KokkosBlas {
 /// \param space [in] execution space instance on which to run the
 ///   kernel. This may contain information about which stream to
 ///   run on.
-/// \param side [in] "L" or "l" if A is applied on the left side of B, "R" or
-///   "r" if A is applied on the right side of B.
+/// \param side [in] "L" or "l" if A is applied on the left side of B: A*B, "R"
+///   or "r" if A is applied on the right side of B: B*A. All characters after
+///   the first are ignored.
 /// \param uplo [in] "U" or "u" if the upper triangle of A is stored, "L" or
 ///   "l" if the lower triangle of A is stored, regardless of the layout of A.
 ///   All characters after the first are ignored.
-/// \param alpha [in] Input coefficient of A*x
-/// \param A [in] Input symmetric matrix, as a rank 2 Kokkos::View
-/// \param x [in] Input vector, as a rank 1 Kokkos::View
-/// \param beta [in] Input coefficient of y
-/// \param y [in/out] Output vector, as a nonconst rank 1 Kokkos::View
+/// \param alpha [in] Input coefficient of A*B or B*A
+/// \param A [in] Input symmetric matrix, as a rank 2 Kokkos::View. Its size is
+///   m by m if A is applied on the left side of B, n by n otherwise.
+/// \param B [in] Input matrix, as a rank 2 Kokkos::View
+/// \param beta [in] Input coefficient of C
+/// \param C [in/out] Output matrix, as a nonconst rank 2 Kokkos::View
 template <class ExecutionSpace, class AViewType, class BViewType, class CViewType>
-void symm(const execution_space& space, const char side[], const char uplo[],
-	  typename AViewType::const_value_type& alpha, const AViewType& A, const BViewType& B,
+void symm(const ExecutionSpace& space, const char side[], const char uplo[],
+          typename AViewType::const_value_type& alpha, const AViewType& A, const BViewType& B,
           typename CViewType::const_value_type& beta, const CViewType& C) {
   static_assert(Kokkos::is_execution_space_v<ExecutionSpace>,
                 "KokkosBlas::symm: ExecutionSpace must be a valid Kokkos execution space");
@@ -81,8 +86,18 @@ void symm(const execution_space& space, const char side[], const char uplo[],
 
   if ((B.extent(0) != C.extent(0)) || (B.extent(1) != C.extent(1))) {
     std::ostringstream os;
-    os << "KokkosBlas::symm: B.extent(0), C.extent(0) and B.extent(1), C.extent(1) should be equal, however their respective "
-       << "values are: " << B.extent(0) << ", " << C.extent(0) << " and " << B.extent(1) << ", " << C.extent(1);
+    os << "KokkosBlas::symm: B.extent(0), C.extent(0) and B.extent(1), C.extent(1) should be equal, however their "
+       << "respective values are: " << B.extent(0) << ", " << C.extent(0) << " and " << B.extent(1) << ", "
+       << C.extent(1);
+    KokkosKernels::Impl::throw_runtime_exception(os.str());
+  }
+
+  const bool isLeft = (side[0] == 'L') || (side[0] == 'l');
+  if (A.extent(0) != B.extent(isLeft ? 0 : 1)) {
+    std::ostringstream os;
+    os << "KokkosBlas::symm: side[0] = '" << side[0] << "', A.extent(0) and B.extent(" << (isLeft ? 0 : 1)
+       << ") should be equal, however their respective values are: " << A.extent(0) << " and "
+       << B.extent(isLeft ? 0 : 1);
     KokkosKernels::Impl::throw_runtime_exception(os.str());
   }
 
@@ -91,10 +106,12 @@ void symm(const execution_space& space, const char side[], const char uplo[],
     return;
   }
 
-  // Simply scale C if A matrix is degenerated or alpha == 0
+  // A and B are not referenced when alpha is zero: C = beta*C
   if (alpha == KokkosKernels::ArithTraits<typename AViewType::non_const_value_type>::zero()) {
-    if (beta == KokkosKernels::ArithTraits<typename CViewType::non_const_value_type>::zero()) {
-      Kokkos::deep_copy(space, C, KokkosKernels::ArithTraits<typename CViewType::non_const_value_type>::zero());
+    using KAT_C = KokkosKernels::ArithTraits<typename CViewType::non_const_value_type>;
+    if (beta == KAT_C::zero()) {
+      // Some TPLs propagate NaN and Inf in scal when beta is zero, but C may not be initialized
+      Kokkos::deep_copy(space, C, KAT_C::zero());
     } else {
       KokkosBlas::scal(space, C, beta, C);
     }
@@ -102,19 +119,19 @@ void symm(const execution_space& space, const char side[], const char uplo[],
   }
 
   // Unify the view types to reduce the number of instantiations required
-  using AVT = Kokkos::View<typename AViewType::const_value_type**, typename AViewType::array_layout, execution_space,
+  using AVT = Kokkos::View<typename AViewType::const_value_type**, typename AViewType::array_layout, ExecutionSpace,
                            Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
-  using BVT = Kokkos::View<typename BViewType::const_value_type**, typename BViewType::array_layout, execution_space,
+  using BVT = Kokkos::View<typename BViewType::const_value_type**, typename BViewType::array_layout, ExecutionSpace,
                            Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
-  using CVT = Kokkos::View<typename CViewType::non_const_value_type**, typename CViewType::array_layout, execution_space,
-			   Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
-  AVT A_internal  = KokkosKernels::Impl::unificationCast<AVT>(A);
-  BVT B_internal  = KokkosKernels::Impl::unificationCast<BVT>(B);
-  CVT C_internal  = KokkosKernels::Impl::unificationCast<CVT>(C);
+  using CVT = Kokkos::View<typename CViewType::non_const_value_type**, typename CViewType::array_layout, ExecutionSpace,
+                           Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+  AVT A_internal = KokkosKernels::Impl::unificationCast<AVT>(A);
+  BVT B_internal = KokkosKernels::Impl::unificationCast<BVT>(B);
+  CVT C_internal = KokkosKernels::Impl::unificationCast<CVT>(C);
   Impl::SYMM<ExecutionSpace, AVT, BVT, CVT>::symm(space, side, uplo, alpha, A_internal, B_internal, beta, C_internal);
 }
 
-/// \brief Dense symmetric matrix-matrix multiply: C = beta*C + alpha*A*B or C = beta*C + alphaB*A.
+/// \brief Dense symmetric matrix-matrix multiply: C = beta*C + alpha*A*B or C = beta*C + alpha*B*A.
 ///
 /// Only the triangle of A selected by uplo is referenced, the other one is
 /// deduced by symmetry. For complex scalars A is symmetric, not Hermitian: no
@@ -124,19 +141,21 @@ void symm(const execution_space& space, const char side[], const char uplo[],
 /// \tparam BViewType Input matrix, as a rank 2 Kokkos::View
 /// \tparam CViewType Output matrix, as a nonconst rank 2 Kokkos::View
 ///
-/// \param side [in] "L" or "l" if A is applied on the left side of B, "R" or
-///   "r" if A is applied on the right side of B.
+/// \param side [in] "L" or "l" if A is applied on the left side of B: A*B, "R"
+///   or "r" if A is applied on the right side of B: B*A. All characters after
+///   the first are ignored.
 /// \param uplo [in] "U" or "u" if the upper triangle of A is stored, "L" or
 ///   "l" if the lower triangle of A is stored, regardless of the layout of A.
 ///   All characters after the first are ignored.
-/// \param alpha [in] Input coefficient of A*x
-/// \param A [in] Input symmetric matrix, as a rank 2 Kokkos::View
-/// \param x [in] Input vector, as a rank 1 Kokkos::View
-/// \param beta [in] Input coefficient of y
-/// \param y [in/out] Output vector, as a nonconst rank 1 Kokkos::View
+/// \param alpha [in] Input coefficient of A*B or B*A
+/// \param A [in] Input symmetric matrix, as a rank 2 Kokkos::View. Its size is
+///   m by m if A is applied on the left side of B, n by n otherwise.
+/// \param B [in] Input matrix, as a rank 2 Kokkos::View
+/// \param beta [in] Input coefficient of C
+/// \param C [in/out] Output matrix, as a nonconst rank 2 Kokkos::View
 template <class AViewType, class BViewType, class CViewType>
-void symm(const char side[], const char uplo[], typename AViewType::const_value_type& alpha, const AViewType& A, const BViewType& B,
-          typename CViewType::const_value_type& beta, const CViewType& C) {
+void symm(const char side[], const char uplo[], typename AViewType::const_value_type& alpha, const AViewType& A,
+          const BViewType& B, typename CViewType::const_value_type& beta, const CViewType& C) {
   symm(typename AViewType::execution_space{}, side, uplo, alpha, A, B, beta, C);
 }
 

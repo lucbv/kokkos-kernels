@@ -16,14 +16,6 @@
 #include "mkl_types.h"
 #endif
 
-// The reference BLAS only provides SYMM for real scalars: csymv and zsymv are
-// LAPACK routines. Accelerate has no CBLAS interface for them. When this macro
-// is not defined, complex SYMM uses the native implementation on host.
-#if (defined(KOKKOSKERNELS_ENABLE_TPL_LAPACK) || defined(KOKKOSKERNELS_ENABLE_TPL_MKL)) && \
-    !defined(KOKKOSKERNELS_ENABLE_TPL_ACCELERATE)
-#define KOKKOSBLAS_IMPL_HOST_COMPLEX_SYMM
-#endif
-
 namespace KokkosBlas {
 namespace Impl {
 
@@ -94,7 +86,8 @@ struct HostBlas {
                    /* */ T *c, KK_INT ldc);
 
   static void symm(const char side, const char uplo, KK_INT m, KK_INT n, const T alpha, const T *a, KK_INT lda,
-		  const T *b, KK_INT ldb, const T beta, /* */ T *c, KK_INT ldc);
+                   const T *b, KK_INT ldb, const T beta,
+                   /* */ T *c, KK_INT ldc);
 
   static void herk(const char transa, const char transb, KK_INT n, KK_INT k, const T alpha, const T *a, KK_INT lda,
                    const T beta,

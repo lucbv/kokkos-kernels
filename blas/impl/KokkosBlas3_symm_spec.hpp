@@ -5,6 +5,7 @@
 
 #include "KokkosKernels_config.h"
 #include "Kokkos_Core.hpp"
+#include <Kokkos_Profiling_ScopedRegion.hpp>
 
 #if !defined(KOKKOSKERNELS_ETI_ONLY) || KOKKOSKERNELS_IMPL_COMPILE_LIBRARY
 #include "KokkosBlas3_symm_impl.hpp"
@@ -57,14 +58,15 @@ struct SYMM {
                    typename CViewType::const_value_type& beta, const CViewType& C);
 };
 
-
 #if !defined(KOKKOSKERNELS_ETI_ONLY) || KOKKOSKERNELS_IMPL_COMPILE_LIBRARY
 template <class ExecutionSpace, class AViewType, class BViewType, class CViewType>
 struct SYMM<ExecutionSpace, AViewType, BViewType, CViewType, false, KOKKOSKERNELS_IMPL_COMPILE_LIBRARY> {
   static void symm(const ExecutionSpace& space, const char side[], const char uplo[],
                    typename AViewType::const_value_type& alpha, const AViewType& A, const BViewType& B,
                    typename CViewType::const_value_type& beta, const CViewType& C) {
-    symm(space, side, uplo, alpha, A, B, beta, C);
+    Kokkos::Profiling::ScopedRegion region(KOKKOSKERNELS_IMPL_COMPILE_LIBRARY ? "KokkosBlas::symm[ETI]"
+                                                                              : "KokkosBlas::symm[noETI]");
+    generalSymmImpl(space, side, uplo, alpha, A, B, beta, C);
   }
 };
 #endif
