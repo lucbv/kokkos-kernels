@@ -95,6 +95,7 @@ gen_blas_eti(Blas2_ger            ger)
 gen_blas_eti(Blas2_syr            syr)
 gen_blas_eti(Blas2_syr2           syr2)
 gen_blas_eti(Blas3_gemm           gemm)
+gen_blas_eti(Blas3_symm           symm)
 gen_blas_eti(Blas3_trsm           trsm)
 gen_blas_eti(Blas3_trmm           trmm)
 
