@@ -69,12 +69,7 @@ struct SYMV<ExecutionSpace, AViewType, XViewType, YViewType, false, KOKKOSKERNEL
                    const YViewType& y) {
     Kokkos::Profiling::ScopedRegion region(KOKKOSKERNELS_IMPL_COMPILE_LIBRARY ? "KokkosBlas::symv[ETI]"
                                                                               : "KokkosBlas::symv[noETI]");
-    // Prefer int as the index type, but use a larger type if needed.
-    if (A.extent(0) < static_cast<size_t>(INT_MAX)) {
-      generalSymvImpl<int>(space, uplo, alpha, A, x, beta, y);
-    } else {
-      generalSymvImpl<int64_t>(space, uplo, alpha, A, x, beta, y);
-    }
+    generalSymvImpl(space, uplo, alpha, A, x, beta, y);
   }
 };
 #endif
