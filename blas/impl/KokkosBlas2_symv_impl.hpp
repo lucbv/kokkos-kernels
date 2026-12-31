@@ -188,7 +188,7 @@ struct TwoLevelSYMV {
 template <class UploTag, class ExecutionSpace, class AViewType, class XViewType, class YViewType>
 void twoLevelSymv(const ExecutionSpace& space, typename AViewType::const_value_type& alpha, const AViewType& A,
                   const XViewType& x, typename YViewType::const_value_type& beta, const YViewType& y) {
-  using functor_type = TwoLevelSYMV < ExecutionSpace, AViewType, XViewType, YViewType;
+  using functor_type = TwoLevelSYMV < ExecutionSpace, AViewType, XViewType, YViewType>;
   Kokkos::parallel_for(
       "KokkosBlas::symv[TwoLevel]",
       Kokkos::TeamPolicy<ExecutionSpace, typename AViewType::index_type, UploTag>(space, A.extent(0), Kokkos::AUTO),
