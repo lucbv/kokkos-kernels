@@ -61,7 +61,7 @@ struct SingleLevelSYMV {
   }
 
   KOKKOS_INLINE_FUNCTION void operator()(const SymvUpperTag, const index_type i) const {
-    AccumScalar y_i   = scaledY(i);
+    AccumScalar y_i    = scaledY(i);
     const index_type N = m_A.extent(0);
     for (index_type j = 0; j < i; ++j) {
       y_i += scaledA(j, i) * m_x(j);
@@ -73,7 +73,7 @@ struct SingleLevelSYMV {
   }
 
   KOKKOS_INLINE_FUNCTION void operator()(const SymvLowerTag, const index_type i) const {
-    AccumScalar y_i   = scaledY(i);
+    AccumScalar y_i    = scaledY(i);
     const index_type N = m_A.extent(0);
     for (index_type j = 0; j <= i; ++j) {
       y_i += scaledA(i, j) * m_x(j);
@@ -93,14 +93,15 @@ struct SingleLevelSYMV {
 };
 
 // Launch the single-level functor for the given alpha and beta presets.
-template <class UploTag, int alphaPreset, int betaPreset, class ExecutionSpace, class AViewType,
-          class XViewType, class YViewType>
+template <class UploTag, int alphaPreset, int betaPreset, class ExecutionSpace, class AViewType, class XViewType,
+          class YViewType>
 void launchSingleLevelSymv(const ExecutionSpace& space, typename AViewType::const_value_type& alpha, const AViewType& A,
                            const XViewType& x, typename YViewType::const_value_type& beta, const YViewType& y) {
   using functor_type = SingleLevelSYMV<AViewType, XViewType, YViewType, alphaPreset, betaPreset>;
-  Kokkos::parallel_for("KokkosBlas::symv[SingleLevel]",
-                       Kokkos::RangePolicy<UploTag, ExecutionSpace, typename AViewType::index_type>(space, 0, A.extent(0)),
-                       functor_type(alpha, A, x, beta, y));
+  Kokkos::parallel_for(
+      "KokkosBlas::symv[SingleLevel]",
+      Kokkos::RangePolicy<UploTag, ExecutionSpace, typename AViewType::index_type>(space, 0, A.extent(0)),
+      functor_type(alpha, A, x, beta, y));
 }
 
 // Single-level parallel version of SYMV, alpha is not zero.
@@ -159,11 +160,11 @@ struct TwoLevelSYMV {
         Kokkos::TeamThreadRange(team, N),
         [&](const index_type j, AccumScalar& update) {
           // (i, j) is in the referenced triangle, otherwise use (j, i)
-	  if constexpr (isUpper) {
-	    update += AccumScalar((i <= j) ? m_A(i, j) : m_A(j, i)) * m_x(j);
-	  } else {
-	    update += AccumScalar((j <= i) ? m_A(i, j) : m_A(j, i)) * m_x(j);
-	  }
+          if constexpr (isUpper) {
+            update += AccumScalar((i <= j) ? m_A(i, j) : m_A(j, i)) * m_x(j);
+          } else {
+            update += AccumScalar((j <= i) ? m_A(i, j) : m_A(j, i)) * m_x(j);
+          }
         },
         val);
 
@@ -187,10 +188,11 @@ struct TwoLevelSYMV {
 template <class UploTag, class ExecutionSpace, class AViewType, class XViewType, class YViewType>
 void twoLevelSymv(const ExecutionSpace& space, typename AViewType::const_value_type& alpha, const AViewType& A,
                   const XViewType& x, typename YViewType::const_value_type& beta, const YViewType& y) {
-  using functor_type = TwoLevelSYMV<ExecutionSpace, AViewType, XViewType, YViewType;
-  Kokkos::parallel_for("KokkosBlas::symv[TwoLevel]",
-                       Kokkos::TeamPolicy<ExecutionSpace, typename AViewType::index_type, UploTag>(space, A.extent(0), Kokkos::AUTO),
-                       functor_type(alpha, A, x, beta, y));
+  using functor_type = TwoLevelSYMV < ExecutionSpace, AViewType, XViewType, YViewType;
+  Kokkos::parallel_for(
+      "KokkosBlas::symv[TwoLevel]",
+      Kokkos::TeamPolicy<ExecutionSpace, typename AViewType::index_type, UploTag>(space, A.extent(0), Kokkos::AUTO),
+      functor_type(alpha, A, x, beta, y));
 }
 
 // Use the single-level (Range) or two-level (Team) implementation, depending
