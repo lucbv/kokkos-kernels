@@ -321,6 +321,16 @@ void F77_BLAS_MANGLE(zherk, ZHERK)(const char*, const char*, KK_INT*, KK_INT*, c
                                    /* */ std::complex<double>*, KK_INT*);
 
 ///
+/// Syrk, the real versions are declared above with Herk
+///
+void F77_BLAS_MANGLE(csyrk, CSYRK)(const char*, const char*, KK_INT*, KK_INT*, const std::complex<float>*,
+                                   const std::complex<float>*, KK_INT*, const std::complex<float>*,
+                                   /* */ std::complex<float>*, KK_INT*);
+void F77_BLAS_MANGLE(zsyrk, ZSYRK)(const char*, const char*, KK_INT*, KK_INT*, const std::complex<double>*,
+                                   const std::complex<double>*, KK_INT*, const std::complex<double>*,
+                                   /* */ std::complex<double>*, KK_INT*);
+
+///
 /// Trmm
 ///
 
@@ -455,6 +465,8 @@ void F77_BLAS_MANGLE(zscal, ZSCAL)(const KK_INT* N, const std::complex<double>* 
 #define F77_FUNC_DSYRK F77_BLAS_MANGLE(dsyrk, DSYRK)
 #define F77_FUNC_CHERK F77_BLAS_MANGLE(cherk, CHERK)
 #define F77_FUNC_ZHERK F77_BLAS_MANGLE(zherk, ZHERK)
+#define F77_FUNC_CSYRK F77_BLAS_MANGLE(csyrk, CSYRK)
+#define F77_FUNC_ZSYRK F77_BLAS_MANGLE(zsyrk, ZSYRK)
 
 #define F77_FUNC_STRMM F77_BLAS_MANGLE(strmm, STRMM)
 #define F77_FUNC_DTRMM F77_BLAS_MANGLE(dtrmm, DTRMM)
@@ -639,6 +651,19 @@ void HostBlas<float>::gemm(const char transa, const char transb, KK_INT m, KK_IN
 }
 template <>
 void HostBlas<float>::herk(const char uplo, const char trans, KK_INT n, KK_INT k, const float alpha, const float* a,
+                           KK_INT lda, const float beta,
+                           /* */ float* c, KK_INT ldc) {
+#if defined(KOKKOSKERNELS_ENABLE_TPL_ACCELERATE)
+  enum CBLAS_ORDER acc_order = CblasColMajor;
+  enum CBLAS_UPLO acc_uplo   = kk_to_accelerate_uplo(uplo);
+  auto acc_trans             = kk_to_accelerate_trans(trans);
+  cblas_ssyrk(acc_order, acc_uplo, acc_trans, n, k, alpha, a, lda, beta, c, ldc);
+#else
+  F77_FUNC_SSYRK(&uplo, &trans, &n, &k, &alpha, a, &lda, &beta, c, &ldc);
+#endif
+}
+template <>
+void HostBlas<float>::syrk(const char uplo, const char trans, KK_INT n, KK_INT k, const float alpha, const float* a,
                            KK_INT lda, const float beta,
                            /* */ float* c, KK_INT ldc) {
 #if defined(KOKKOSKERNELS_ENABLE_TPL_ACCELERATE)
@@ -849,6 +874,19 @@ void HostBlas<double>::gemm(const char transa, const char transb, KK_INT m, KK_I
 }
 template <>
 void HostBlas<double>::herk(const char uplo, const char trans, KK_INT n, KK_INT k, const double alpha, const double* a,
+                            KK_INT lda, const double beta,
+                            /* */ double* c, KK_INT ldc) {
+#if defined(KOKKOSKERNELS_ENABLE_TPL_ACCELERATE)
+  enum CBLAS_ORDER acc_order = CblasColMajor;
+  enum CBLAS_UPLO acc_uplo   = kk_to_accelerate_uplo(uplo);
+  auto acc_trans             = kk_to_accelerate_trans(trans);
+  cblas_dsyrk(acc_order, acc_uplo, acc_trans, n, k, alpha, a, lda, beta, c, ldc);
+#else
+  F77_FUNC_DSYRK(&uplo, &trans, &n, &k, &alpha, a, &lda, &beta, c, &ldc);
+#endif
+}
+template <>
+void HostBlas<double>::syrk(const char uplo, const char trans, KK_INT n, KK_INT k, const double alpha, const double* a,
                             KK_INT lda, const double beta,
                             /* */ double* c, KK_INT ldc) {
 #if defined(KOKKOSKERNELS_ENABLE_TPL_ACCELERATE)
@@ -1089,6 +1127,20 @@ void HostBlas<std::complex<float> >::herk(const char uplo, const char transa, KK
 #else
   F77_FUNC_CHERK(&uplo, &transa, &n, &k, &alpha, (const std::complex<float>*)a, &lda, &beta, (std::complex<float>*)c,
                  &ldc);
+#endif
+}
+template <>
+void HostBlas<std::complex<float> >::syrk(const char uplo, const char trans, KK_INT n, KK_INT k,
+                                          const std::complex<float> alpha, const std::complex<float>* a, KK_INT lda,
+                                          const std::complex<float> beta,
+                                          /* */ std::complex<float>* c, KK_INT ldc) {
+#if defined(KOKKOSKERNELS_ENABLE_TPL_ACCELERATE)
+  enum CBLAS_ORDER acc_order = CblasColMajor;
+  enum CBLAS_UPLO acc_uplo   = kk_to_accelerate_uplo(uplo);
+  auto acc_trans             = kk_to_accelerate_trans(trans);
+  cblas_csyrk(acc_order, acc_uplo, acc_trans, n, k, &alpha, a, lda, &beta, c, ldc);
+#else
+  F77_FUNC_CSYRK(&uplo, &trans, &n, &k, &alpha, a, &lda, &beta, c, &ldc);
 #endif
 }
 template <>
@@ -1338,6 +1390,20 @@ void HostBlas<std::complex<double> >::herk(const char uplo, const char transa, K
 #else
   F77_FUNC_ZHERK(&uplo, &transa, &n, &k, &alpha, (const std::complex<double>*)a, &lda, &beta, (std::complex<double>*)c,
                  &ldc);
+#endif
+}
+template <>
+void HostBlas<std::complex<double> >::syrk(const char uplo, const char trans, KK_INT n, KK_INT k,
+                                           const std::complex<double> alpha, const std::complex<double>* a, KK_INT lda,
+                                           const std::complex<double> beta,
+                                           /* */ std::complex<double>* c, KK_INT ldc) {
+#if defined(KOKKOSKERNELS_ENABLE_TPL_ACCELERATE)
+  enum CBLAS_ORDER acc_order = CblasColMajor;
+  enum CBLAS_UPLO acc_uplo   = kk_to_accelerate_uplo(uplo);
+  auto acc_trans             = kk_to_accelerate_trans(trans);
+  cblas_zsyrk(acc_order, acc_uplo, acc_trans, n, k, &alpha, a, lda, &beta, c, ldc);
+#else
+  F77_FUNC_ZSYRK(&uplo, &trans, &n, &k, &alpha, a, &lda, &beta, c, &ldc);
 #endif
 }
 template <>

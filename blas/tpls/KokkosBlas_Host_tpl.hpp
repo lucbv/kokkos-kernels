@@ -89,6 +89,10 @@ struct HostBlas {
                    const T beta,
                    /* */ T *c, KK_INT ldc);
 
+  static void syrk(const char uplo, const char trans, KK_INT n, KK_INT k, const T alpha, const T *a, KK_INT lda,
+                   const T beta,
+                   /* */ T *c, KK_INT ldc);
+
   static void trmm(const char side, const char uplo, const char transa, const char diag, KK_INT m, KK_INT n,
                    const T alpha, const T *a, KK_INT lda,
                    /* */ T *b, KK_INT ldb);
