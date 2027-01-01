@@ -35,6 +35,7 @@ API: BLAS
    blas/blas2_syr2
 
    blas/blas3_gemm
+   blas/blas3_syrk
    blas/blas3_trmm
    blas/blas3_trsm
 
@@ -420,12 +421,12 @@ BLAS 3
      - --
      - --
    * - SYRK
-     - --
-     - --
-     - --
-     - --
-     - --
-     - --
+     - :doc:`syrk(uplo,trans,a,A,b,C) <blas/blas3_syrk>`
+     - X
+     - X
+     - X
+     - X
+     - X
    * - SYRK2
      - --
      - --

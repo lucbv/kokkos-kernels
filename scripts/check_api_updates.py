@@ -61,6 +61,7 @@ SRC_DOC_MAPPING = dict([
     ('blas/src/KokkosBlas2_syr.hpp', ['docs/source/API/blas/blas2_syr.rst']),
     ('blas/src/KokkosBlas2_syr2.hpp', ['docs/source/API/blas/blas2_syr2.rst']),
     ('blas/src/KokkosBlas3_gemm.hpp', ['docs/source/API/blas/blas3_gemm.rst']),
+    ('blas/src/KokkosBlas3_syrk.hpp', ['docs/source/API/blas/blas3_syrk.rst']),
     ('blas/src/KokkosBlas3_trmm.hpp', ['docs/source/API/blas/blas3_trmm.rst']),
     ('blas/src/KokkosBlas3_trsm.hpp', ['docs/source/API/blas/blas3_trsm.rst']),
     ('common/src/KokkosKernels_LowerBound.hpp', ['docs/source/API/common/lower_bound.rst']),

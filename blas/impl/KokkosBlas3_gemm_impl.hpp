@@ -318,7 +318,7 @@ KOKKOS_INLINE_FUNCTION void impl_team_gemm_block(const TeamHandle& team, const V
       ScalarC C_ij2 = 0;
       ScalarC C_ij3 = 0;
       for (int j = 0; j < blockA1; j++) {
-        ScalarC A_ij = A(i, j);
+        ScalarC A_ij(A(i, j));
         C_ij0 += A_ij * B(j, B_j);
         C_ij1 += A_ij * B(j, B_j + blockB1 / 4);
         C_ij2 += A_ij * B(j, B_j + 2 * blockB1 / 4);
