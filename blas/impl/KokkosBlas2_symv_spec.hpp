@@ -7,8 +7,7 @@
 #include "Kokkos_Core.hpp"
 #include <Kokkos_Profiling_ScopedRegion.hpp>
 
-#include <climits>
-#include <cstdint>
+#include <KokkosKernels_ArithTraits.hpp>
 
 #if !defined(KOKKOSKERNELS_ETI_ONLY) || KOKKOSKERNELS_IMPL_COMPILE_LIBRARY
 #include <KokkosBlas2_symv_impl.hpp>
@@ -51,9 +50,9 @@ namespace Impl {
 // symv
 //
 
-// Implementation of KokkosBlas::symv.
+// Implementation of KokkosBlas::symv and KokkosBlas::hemv (Hermitian is true).
 template <class ExecutionSpace, class AViewType, class XViewType, class YViewType, bool Hermitian,
-          bool tpl_spec_avail = symv_tpl_spec_avail<ExecutionSpace, AViewType, XViewType, YViewType>::value,
+          bool tpl_spec_avail = symv_tpl_spec_avail<ExecutionSpace, AViewType, XViewType, YViewType, Hermitian>::value,
           bool eti_spec_avail = symv_eti_spec_avail<ExecutionSpace, AViewType, XViewType, YViewType>::value>
 struct SYMV {
   static void symv(const ExecutionSpace& space, const char uplo[], typename AViewType::const_value_type& alpha,
@@ -67,9 +66,13 @@ struct SYMV<ExecutionSpace, AViewType, XViewType, YViewType, Hermitian, false, K
   static void symv(const ExecutionSpace& space, const char uplo[], typename AViewType::const_value_type& alpha,
                    const AViewType& A, const XViewType& x, typename YViewType::const_value_type& beta,
                    const YViewType& y) {
-    Kokkos::Profiling::ScopedRegion region(KOKKOSKERNELS_IMPL_COMPILE_LIBRARY ? "KokkosBlas::symv[ETI]"
-                                                                              : "KokkosBlas::symv[noETI]");
-    generalSymvImpl<ExecutionSpace, AViewType, XViewType, YViewType, Hermitian>(space, uplo, alpha, A, x, beta, y);
+    Kokkos::Profiling::ScopedRegion region(
+        Hermitian ? (KOKKOSKERNELS_IMPL_COMPILE_LIBRARY ? "KokkosBlas::hemv[ETI]" : "KokkosBlas::hemv[noETI]")
+                  : (KOKKOSKERNELS_IMPL_COMPILE_LIBRARY ? "KokkosBlas::symv[ETI]" : "KokkosBlas::symv[noETI]"));
+    // For real scalars, a Hermitian matrix is a symmetric matrix
+    constexpr bool conjugate =
+        Hermitian && KokkosKernels::ArithTraits<typename AViewType::non_const_value_type>::is_complex;
+    generalSymvImpl<ExecutionSpace, AViewType, XViewType, YViewType, conjugate>(space, uplo, alpha, A, x, beta, y);
   }
 };
 #endif
@@ -85,19 +88,27 @@ struct SYMV<ExecutionSpace, AViewType, XViewType, YViewType, Hermitian, false, K
 // one or more .cpp files.
 //
 
-#define KOKKOSBLAS2_SYMV_ETI_SPEC_DECL(SCALAR, LAYOUT, EXEC_SPACE)                                            \
-  extern template struct SYMV<                                                                                \
-      EXEC_SPACE, Kokkos::View<const SCALAR**, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, \
-      Kokkos::View<const SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,              \
-      Kokkos::View<SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, false, true>;
+#define KOKKOSBLAS2_SYMV_ETI_SPEC_DECL(SCALAR, LAYOUT, EXEC_SPACE)                                              \
+  extern template struct SYMV<                                                                                  \
+      EXEC_SPACE, Kokkos::View<const SCALAR**, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,   \
+      Kokkos::View<const SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,                \
+      Kokkos::View<SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, false, false, true>; \
+  extern template struct SYMV<                                                                                  \
+      EXEC_SPACE, Kokkos::View<const SCALAR**, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,   \
+      Kokkos::View<const SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,                \
+      Kokkos::View<SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, true, false, true>;
 
 #include <generated_specializations_hpp/KokkosBlas2_symv_eti_spec_decl.hpp>
 
-#define KOKKOSBLAS2_SYMV_ETI_SPEC_INST(SCALAR, LAYOUT, EXEC_SPACE)                                            \
-  template struct SYMV<                                                                                       \
-      EXEC_SPACE, Kokkos::View<const SCALAR**, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, \
-      Kokkos::View<const SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,              \
-      Kokkos::View<SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, false, true>;
+#define KOKKOSBLAS2_SYMV_ETI_SPEC_INST(SCALAR, LAYOUT, EXEC_SPACE)                                              \
+  template struct SYMV<                                                                                         \
+      EXEC_SPACE, Kokkos::View<const SCALAR**, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,   \
+      Kokkos::View<const SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,                \
+      Kokkos::View<SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, false, false, true>; \
+  template struct SYMV<                                                                                         \
+      EXEC_SPACE, Kokkos::View<const SCALAR**, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,   \
+      Kokkos::View<const SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,                \
+      Kokkos::View<SCALAR*, LAYOUT, EXEC_SPACE, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, true, false, true>;
 
 #include <KokkosBlas2_symv_tpl_spec_decl.hpp>
 

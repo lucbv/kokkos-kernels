@@ -31,6 +31,7 @@ API: BLAS
 
    blas/blas2_gemv
    blas/blas2_symv
+   blas/blas2_hemv
    blas/blas2_ger
    blas/blas2_syr
    blas/blas2_syr2
@@ -287,6 +288,13 @@ BLAS 2
      - --
    * - SYMV
      - :doc:`symv(uplo,a,A,x,b,y) <blas/blas2_symv>`
+     - X
+     - X
+     - X
+     - X
+     - X
+   * - HEMV
+     - :doc:`hemv(uplo,a,A,x,b,y) <blas/blas2_hemv>`
      - X
      - X
      - X

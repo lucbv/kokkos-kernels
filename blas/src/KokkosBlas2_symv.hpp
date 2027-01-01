@@ -5,7 +5,7 @@
 #define KOKKOSBLAS2_SYMV_HPP_
 
 /// \file KokkosBlas2_symv.hpp
-/// \brief BLAS 2 Symmetric Matrix-Vector multiplication kernel.
+/// \brief BLAS 2 symmetric and Hermitian matrix-vector multiplication kernels.
 
 #include <KokkosBlas1_scal.hpp>
 #include <KokkosBlas2_symv_spec.hpp>
@@ -27,6 +27,7 @@ namespace KokkosBlas {
 /// \tparam AViewType Input symmetric matrix, as a rank 2 Kokkos::View
 /// \tparam XViewType Input vector, as a rank 1 Kokkos::View
 /// \tparam YViewType Output vector, as a nonconst rank 1 Kokkos::View
+/// \tparam Hermitian If true A is Hermitian instead of symmetric, see hemv
 ///
 /// \param space [in] execution space instance on which to run the
 ///   kernel. This may contain information about which stream to
@@ -59,10 +60,12 @@ void symv(const ExecutionSpace& space, const char uplo[], typename AViewType::co
   static_assert(Kokkos::SpaceAccessibility<ExecutionSpace, typename YViewType::memory_space>::accessible,
                 "KokkosBlas::symv: YViewType must be accessible from ExecutionSpace");
 
+  constexpr const char* name = Hermitian ? "KokkosBlas::hemv" : "KokkosBlas::symv";
+
   // Check compatibility of dimensions at run time.
   if ((A.extent(0) != A.extent(1)) || (A.extent(0) != x.extent(0)) || (A.extent(1) != y.extent(0))) {
     std::ostringstream os;
-    os << "KokkosBlas::symv: A.extent(0), A.extent(1), x.extent(0) and "
+    os << name << ": A.extent(0), A.extent(1), x.extent(0) and "
        << "y.extent(0) should all be equal, however their respective "
        << "values are: " << A.extent(0) << ", " << A.extent(1) << ", " << x.extent(0) << " and " << y.extent(0);
     KokkosKernels::Impl::throw_runtime_exception(os.str());
@@ -70,7 +73,7 @@ void symv(const ExecutionSpace& space, const char uplo[], typename AViewType::co
 
   if (uplo[0] != 'U' && uplo[0] != 'u' && uplo[0] != 'L' && uplo[0] != 'l') {
     std::ostringstream os;
-    os << "KokkosBlas::symv: uplo[0] = '" << uplo[0] << "'. Valid values are 'U', 'u', 'L' and 'l'.";
+    os << name << ": uplo[0] = '" << uplo[0] << "'. Valid values are 'U', 'u', 'L' and 'l'.";
     KokkosKernels::Impl::throw_runtime_exception(os.str());
   }
 
@@ -109,16 +112,18 @@ void symv(const ExecutionSpace& space, const char uplo[], typename AViewType::co
   XVT x_internal = KokkosKernels::Impl::unificationCast<XVT>(x);
   YVT y_internal = KokkosKernels::Impl::unificationCast<YVT>(y);
 
-  Impl::SYMV<ExecutionSpace, AVT, XVT, YVT, Hermitian>::symv(space, uplo, alpha, A_internal, x_internal, beta, y_internal);
+  Impl::SYMV<ExecutionSpace, AVT, XVT, YVT, Hermitian>::symv(space, uplo, alpha, A_internal, x_internal, beta,
+                                                             y_internal);
 }
 
-/// \brief Dense hermitian matrix-vector multiply: y = beta*y + alpha*A*x.
+/// \brief Dense Hermitian matrix-vector multiply: y = beta*y + alpha*A*x.
 ///
-/// Only the triangle of A selected by uplo is referenced, the other one is
-/// deduced as Hermitian.
+/// Only the triangle of A selected by uplo is referenced, the other one is its
+/// conjugate transpose. The imaginary part of the diagonal is assumed to be
+/// zero and is ignored. For real scalars this is the same as symv.
 ///
 /// \tparam ExecutionSpace Kokkos execution space where the kernel runs
-/// \tparam AViewType Input hermitian matrix, as a rank 2 Kokkos::View
+/// \tparam AViewType Input Hermitian matrix, as a rank 2 Kokkos::View
 /// \tparam XViewType Input vector, as a rank 1 Kokkos::View
 /// \tparam YViewType Output vector, as a nonconst rank 1 Kokkos::View
 ///
@@ -129,7 +134,7 @@ void symv(const ExecutionSpace& space, const char uplo[], typename AViewType::co
 ///   "l" if the lower triangle of A is stored, regardless of the layout of A.
 ///   All characters after the first are ignored.
 /// \param alpha [in] Input coefficient of A*x
-/// \param A [in] Input hermitian matrix, as a rank 2 Kokkos::View
+/// \param A [in] Input Hermitian matrix, as a rank 2 Kokkos::View
 /// \param x [in] Input vector, as a rank 1 Kokkos::View
 /// \param beta [in] Input coefficient of y
 /// \param y [in/out] Output vector, as a nonconst rank 1 Kokkos::View
@@ -148,6 +153,7 @@ void hemv(const ExecutionSpace& space, const char uplo[], typename AViewType::co
 /// \tparam AViewType Input symmetric matrix, as a rank 2 Kokkos::View
 /// \tparam XViewType Input vector, as a rank 1 Kokkos::View
 /// \tparam YViewType Output vector, as a nonconst rank 1 Kokkos::View
+/// \tparam Hermitian If true A is Hermitian instead of symmetric, see hemv
 ///
 /// \param uplo [in] "U" or "u" if the upper triangle of A is stored, "L" or
 ///   "l" if the lower triangle of A is stored, regardless of the layout of A.
@@ -160,15 +166,17 @@ void hemv(const ExecutionSpace& space, const char uplo[], typename AViewType::co
 template <class AViewType, class XViewType, class YViewType, bool Hermitian = false>
 void symv(const char uplo[], typename AViewType::const_value_type& alpha, const AViewType& A, const XViewType& x,
           typename YViewType::const_value_type& beta, const YViewType& y) {
-  symv(typename AViewType::execution_space{}, uplo, alpha, A, x, beta, y);
+  using execution_space = typename AViewType::execution_space;
+  symv<execution_space, AViewType, XViewType, YViewType, Hermitian>(execution_space{}, uplo, alpha, A, x, beta, y);
 }
 
-/// \brief Dense hermitian matrix-vector multiply: y = beta*y + alpha*A*x.
+/// \brief Dense Hermitian matrix-vector multiply: y = beta*y + alpha*A*x.
 ///
-/// Only the triangle of A selected by uplo is referenced, the other one is
-/// deduced as Hermitian.
+/// Only the triangle of A selected by uplo is referenced, the other one is its
+/// conjugate transpose. The imaginary part of the diagonal is assumed to be
+/// zero and is ignored. For real scalars this is the same as symv.
 ///
-/// \tparam AViewType Input hermitian matrix, as a rank 2 Kokkos::View
+/// \tparam AViewType Input Hermitian matrix, as a rank 2 Kokkos::View
 /// \tparam XViewType Input vector, as a rank 1 Kokkos::View
 /// \tparam YViewType Output vector, as a nonconst rank 1 Kokkos::View
 ///
@@ -176,14 +184,14 @@ void symv(const char uplo[], typename AViewType::const_value_type& alpha, const 
 ///   "l" if the lower triangle of A is stored, regardless of the layout of A.
 ///   All characters after the first are ignored.
 /// \param alpha [in] Input coefficient of A*x
-/// \param A [in] Input hermitian matrix, as a rank 2 Kokkos::View
+/// \param A [in] Input Hermitian matrix, as a rank 2 Kokkos::View
 /// \param x [in] Input vector, as a rank 1 Kokkos::View
 /// \param beta [in] Input coefficient of y
 /// \param y [in/out] Output vector, as a nonconst rank 1 Kokkos::View
 template <class AViewType, class XViewType, class YViewType>
 void hemv(const char uplo[], typename AViewType::const_value_type& alpha, const AViewType& A, const XViewType& x,
           typename YViewType::const_value_type& beta, const YViewType& y) {
-  symv<typename AViewType::execution_space, AViewType, XViewType, YViewType, true>(typename AViewType::execution_space{}, uplo, alpha, A, x, beta, y);
+  hemv(typename AViewType::execution_space{}, uplo, alpha, A, x, beta, y);
 }
 
 }  // namespace KokkosBlas

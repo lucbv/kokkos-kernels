@@ -5,11 +5,11 @@ Defined in header: :code:`KokkosBlas2_symv.hpp`
 
 .. code:: c++
 
-  template <class ExecutionSpace, class AViewType, class XViewType, class YViewType>
+  template <class ExecutionSpace, class AViewType, class XViewType, class YViewType, bool Hermitian = false>
   void symv(const ExecutionSpace& space, const char uplo[], typename AViewType::const_value_type& alpha,
             const AViewType& A, const XViewType& x, typename YViewType::const_value_type& beta, const YViewType& y);
 
-  template <class AViewType, class XViewType, class YViewType>
+  template <class AViewType, class XViewType, class YViewType, bool Hermitian = false>
   void symv(const char uplo[], typename AViewType::const_value_type& alpha, const AViewType& A, const XViewType& x,
             typename YViewType::const_value_type& beta, const YViewType& y);
 
@@ -31,7 +31,7 @@ The function will throw a runtime exception if any of the following conditions a
 
 .. note::
 
-   For complex scalars, ``A`` is symmetric and not Hermitian: no entry is conjugated. The corresponding host routines, ``csymv`` and ``zsymv``, are part of LAPACK and not of the reference BLAS. They are called when the LAPACK or MKL TPL is enabled, otherwise (and with Accelerate) the native implementation is used.
+   For complex scalars, ``A`` is symmetric and not Hermitian: no entry is conjugated. Use :doc:`hemv <blas2_hemv>`, or set ``Hermitian`` to ``true``, if ``A`` is Hermitian. The corresponding host routines, ``csymv`` and ``zsymv``, are part of LAPACK and not of the reference BLAS. They are called when the LAPACK or MKL TPL is enabled, otherwise (and with Accelerate) the native implementation is used.
 
 Parameters
 ==========

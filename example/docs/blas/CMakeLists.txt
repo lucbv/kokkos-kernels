@@ -16,3 +16,4 @@ kokkoskernels_add_executable_and_test(docs_blas1_sum           SOURCES KokkosBla
 kokkoskernels_add_executable_and_test(docs_blas1_swap          SOURCES KokkosBlas1_docs_swap.cpp)
 kokkoskernels_add_executable_and_test(docs_blas1_update        SOURCES KokkosBlas1_docs_update.cpp)
 kokkoskernels_add_executable_and_test(docs_blas2_symv          SOURCES KokkosBlas2_docs_symv.cpp)
+kokkoskernels_add_executable_and_test(docs_blas2_hemv          SOURCES KokkosBlas2_docs_hemv.cpp)
