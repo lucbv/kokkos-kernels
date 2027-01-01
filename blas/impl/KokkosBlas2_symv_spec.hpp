@@ -52,7 +52,7 @@ namespace Impl {
 //
 
 // Implementation of KokkosBlas::symv.
-template <class ExecutionSpace, class AViewType, class XViewType, class YViewType,
+template <class ExecutionSpace, class AViewType, class XViewType, class YViewType, bool Hermitian,
           bool tpl_spec_avail = symv_tpl_spec_avail<ExecutionSpace, AViewType, XViewType, YViewType>::value,
           bool eti_spec_avail = symv_eti_spec_avail<ExecutionSpace, AViewType, XViewType, YViewType>::value>
 struct SYMV {
@@ -62,14 +62,14 @@ struct SYMV {
 };
 
 #if !defined(KOKKOSKERNELS_ETI_ONLY) || KOKKOSKERNELS_IMPL_COMPILE_LIBRARY
-template <class ExecutionSpace, class AViewType, class XViewType, class YViewType>
-struct SYMV<ExecutionSpace, AViewType, XViewType, YViewType, false, KOKKOSKERNELS_IMPL_COMPILE_LIBRARY> {
+template <class ExecutionSpace, class AViewType, class XViewType, class YViewType, bool Hermitian>
+struct SYMV<ExecutionSpace, AViewType, XViewType, YViewType, Hermitian, false, KOKKOSKERNELS_IMPL_COMPILE_LIBRARY> {
   static void symv(const ExecutionSpace& space, const char uplo[], typename AViewType::const_value_type& alpha,
                    const AViewType& A, const XViewType& x, typename YViewType::const_value_type& beta,
                    const YViewType& y) {
     Kokkos::Profiling::ScopedRegion region(KOKKOSKERNELS_IMPL_COMPILE_LIBRARY ? "KokkosBlas::symv[ETI]"
                                                                               : "KokkosBlas::symv[noETI]");
-    generalSymvImpl(space, uplo, alpha, A, x, beta, y);
+    generalSymvImpl<ExecutionSpace, AViewType, XViewType, YViewType, Hermitian>(space, uplo, alpha, A, x, beta, y);
   }
 };
 #endif

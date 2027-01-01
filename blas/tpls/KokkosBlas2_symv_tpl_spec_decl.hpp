@@ -33,7 +33,7 @@ auto symvLeadingDimension(const AViewType& A) {
 namespace KokkosBlas {
 namespace Impl {
 
-template <class AViewType, class XViewType, class YViewType>
+  template <class AViewType, class XViewType, class YViewType, bool Hermitian>
 void blasSymvWrapper(const char uplo[], typename AViewType::const_value_type& alpha, const AViewType& A,
                      const XViewType& x, typename YViewType::const_value_type& beta, const YViewType& y) {
   using Scalar = typename AViewType::non_const_value_type;
@@ -48,20 +48,28 @@ void blasSymvWrapper(const char uplo[], typename AViewType::const_value_type& al
   if constexpr (KokkosKernels::ArithTraits<Scalar>::is_complex) {
     using StdScalar = std::complex<typename KokkosKernels::ArithTraits<Scalar>::mag_type>;
     const StdScalar alpha_val(alpha), beta_val(beta);
-    HostBlas<StdScalar>::symv(blasUplo, N, alpha_val, reinterpret_cast<const StdScalar*>(A.data()), LDA,
-                              reinterpret_cast<const StdScalar*>(x.data()), one, beta_val,
-                              reinterpret_cast<StdScalar*>(y.data()), one);
+    if constexpr (Hermitian) {
+      HostBlas<StdScalar>::hemv(blasUplo, N, alpha_val, reinterpret_cast<const StdScalar*>(A.data()), LDA,
+                                reinterpret_cast<const StdScalar*>(x.data()), one, beta_val,
+                                reinterpret_cast<StdScalar*>(y.data()), one);
+    } else {
+#if defined(KOKKOSBLAS_IMPL_HOST_COMPLEX_SYMV)
+      HostBlas<StdScalar>::symv(blasUplo, N, alpha_val, reinterpret_cast<const StdScalar*>(A.data()), LDA,
+                                reinterpret_cast<const StdScalar*>(x.data()), one, beta_val,
+                                reinterpret_cast<StdScalar*>(y.data()), one);
+#endif
+    }
   } else {
     HostBlas<Scalar>::symv(blasUplo, N, alpha, A.data(), LDA, x.data(), one, beta, y.data(), one);
   }
 }
 
 #define KOKKOSBLAS2_SYMV_BLAS(SCALAR, LAYOUT)                                                                       \
-  template <typename ExecSpace, bool ETI_SPEC_AVAIL>                                                                \
+  template <typename ExecSpace, bool Hermitian, bool ETI_SPEC_AVAIL>			                            \
     requires(std::is_same_v<typename ExecSpace::memory_space, Kokkos::HostSpace>)                                   \
   struct SYMV<ExecSpace, Kokkos::View<const SCALAR**, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, \
               Kokkos::View<const SCALAR*, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> >,             \
-              Kokkos::View<SCALAR*, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, true,             \
+              Kokkos::View<SCALAR*, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> >, Hermitian, true,  \
               ETI_SPEC_AVAIL> {                                                                                     \
     using AViewType = Kokkos::View<const SCALAR**, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> >;    \
     using XViewType = Kokkos::View<const SCALAR*, LAYOUT, ExecSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> >;     \
@@ -70,7 +78,7 @@ void blasSymvWrapper(const char uplo[], typename AViewType::const_value_type& al
     static void symv(const ExecSpace& /* space */, const char uplo[], typename AViewType::const_value_type& alpha,  \
                      const AViewType& A, const XViewType& x, typename YViewType::const_value_type& beta,            \
                      const YViewType& y) {                                                                          \
-      blasSymvWrapper(uplo, alpha, A, x, beta, y);                                                                  \
+      blasSymvWrapper<AViewType, XViewType, YViewType, Hermitian>(uplo, alpha, A, x, beta, y);                      \
     }                                                                                                               \
   };
 
@@ -78,12 +86,10 @@ KOKKOSBLAS2_SYMV_BLAS(float, Kokkos::LayoutLeft)
 KOKKOSBLAS2_SYMV_BLAS(float, Kokkos::LayoutRight)
 KOKKOSBLAS2_SYMV_BLAS(double, Kokkos::LayoutLeft)
 KOKKOSBLAS2_SYMV_BLAS(double, Kokkos::LayoutRight)
-#if defined(KOKKOSBLAS_IMPL_HOST_COMPLEX_SYMV)
 KOKKOSBLAS2_SYMV_BLAS(Kokkos::complex<float>, Kokkos::LayoutLeft)
 KOKKOSBLAS2_SYMV_BLAS(Kokkos::complex<float>, Kokkos::LayoutRight)
 KOKKOSBLAS2_SYMV_BLAS(Kokkos::complex<double>, Kokkos::LayoutLeft)
 KOKKOSBLAS2_SYMV_BLAS(Kokkos::complex<double>, Kokkos::LayoutRight)
-#endif
 
 }  // namespace Impl
 }  // namespace KokkosBlas

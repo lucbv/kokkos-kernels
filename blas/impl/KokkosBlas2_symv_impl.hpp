@@ -14,6 +14,8 @@ namespace Impl {
 // Tags selecting which triangle of A is referenced
 struct SymvUpperTag {};
 struct SymvLowerTag {};
+struct HemvUpperTag {};
+struct HemvLowerTag {};
 
 // Type used to accumulate the entries of y, half precision is promoted to float
 template <class YViewType>
@@ -60,6 +62,14 @@ struct SingleLevelSYMV {
     }
   }
 
+  KOKKOS_INLINE_FUNCTION AccumScalar scaledConjA(const index_type i, const index_type j) const {
+    if constexpr (alphaPreset == 1) {
+      return Kokkos::conj(AccumScalar(m_A(i, j)));
+    } else {
+      return m_alpha * Kokkos::conj(AccumScalar(m_A(i, j)));
+    }
+  }
+
   KOKKOS_INLINE_FUNCTION void operator()(const SymvUpperTag, const index_type i) const {
     AccumScalar y_i    = scaledY(i);
     const index_type N = m_A.extent(0);
@@ -80,6 +90,30 @@ struct SingleLevelSYMV {
     }
     for (index_type j = i + 1; j < N; ++j) {
       y_i += scaledA(j, i) * m_x(j);
+    }
+    m_y(i) = y_i;
+  }
+
+  KOKKOS_INLINE_FUNCTION void operator()(const HemvUpperTag, const index_type i) const {
+    AccumScalar y_i    = scaledY(i);
+    const index_type N = m_A.extent(0);
+    for (index_type j = 0; j < i; ++j) {
+      y_i += scaledConjA(j, i) * m_x(j);
+    }
+    for (index_type j = i; j < N; ++j) {
+      y_i += scaledA(i, j) * m_x(j);
+    }
+    m_y(i) = y_i;
+  }
+
+  KOKKOS_INLINE_FUNCTION void operator()(const HemvLowerTag, const index_type i) const {
+    AccumScalar y_i    = scaledY(i);
+    const index_type N = m_A.extent(0);
+    for (index_type j = 0; j <= i; ++j) {
+      y_i += scaledA(i, j) * m_x(j);
+    }
+    for (index_type j = i + 1; j < N; ++j) {
+      y_i += scaledConjA(j, i) * m_x(j);
     }
     m_y(i) = y_i;
   }
@@ -145,12 +179,16 @@ struct TwoLevelSYMV {
                const YViewType& y)
       : m_alpha(alpha), m_A(A), m_x(x), m_beta(beta), m_y(y) {}
 
-  KOKKOS_INLINE_FUNCTION void operator()(const SymvUpperTag, const member_type& team) const { apply<true>(team); }
+  KOKKOS_INLINE_FUNCTION void operator()(const SymvUpperTag, const member_type& team) const { apply<true, false>(team); }
 
-  KOKKOS_INLINE_FUNCTION void operator()(const SymvLowerTag, const member_type& team) const { apply<false>(team); }
+  KOKKOS_INLINE_FUNCTION void operator()(const SymvLowerTag, const member_type& team) const { apply<false, false>(team); }
+
+  KOKKOS_INLINE_FUNCTION void operator()(const HemvUpperTag, const member_type& team) const { apply<true, true>(team); }
+
+  KOKKOS_INLINE_FUNCTION void operator()(const HemvLowerTag, const member_type& team) const { apply<false, true>(team); }
 
  private:
-  template <bool isUpper>
+  template <bool isUpper, bool isHermitian>
   KOKKOS_INLINE_FUNCTION void apply(const member_type& team) const {
     const index_type N = m_A.extent(0);
     const index_type i = team.league_rank();
@@ -161,9 +199,17 @@ struct TwoLevelSYMV {
         [&](const index_type j, AccumScalar& update) {
           // (i, j) is in the referenced triangle, otherwise use (j, i)
           if constexpr (isUpper) {
-            update += AccumScalar((i <= j) ? m_A(i, j) : m_A(j, i)) * m_x(j);
+	    if constexpr (isHermitian) {
+	      update += AccumScalar((i <= j) ? m_A(i, j) : Kokkos::conj(m_A(j, i))) * m_x(j);
+	    } else {
+	      update += AccumScalar((i <= j) ? m_A(i, j) : m_A(j, i)) * m_x(j);
+	    }
           } else {
-            update += AccumScalar((j <= i) ? m_A(i, j) : m_A(j, i)) * m_x(j);
+	    if constexpr (isHermitian) {
+	      update += AccumScalar((j <= i) ? m_A(i, j) : Kokkos::conj(m_A(j, i))) * m_x(j);
+	    } else {
+	      update += AccumScalar((j <= i) ? m_A(i, j) : m_A(j, i)) * m_x(j);
+	    }
           }
         },
         val);
@@ -198,22 +244,38 @@ void twoLevelSymv(const ExecutionSpace& space, typename AViewType::const_value_t
 // Use the single-level (Range) or two-level (Team) implementation, depending
 // on whether the execution space is a CPU or a GPU. The case where alpha is
 // zero is handled by KokkosBlas::symv.
-template <class ExecutionSpace, class AViewType, class XViewType, class YViewType>
+template <class ExecutionSpace, class AViewType, class XViewType, class YViewType, bool Hermitian>
 void generalSymvImpl(const ExecutionSpace& space, const char uplo[], typename AViewType::const_value_type& alpha,
                      const AViewType& A, const XViewType& x, typename YViewType::const_value_type& beta,
                      const YViewType& y) {
   const bool isUpper = (uplo[0] == 'U') || (uplo[0] == 'u');
   if constexpr (KokkosKernels::Impl::is_gpu_exec_space_v<ExecutionSpace>) {
-    if (isUpper) {
-      twoLevelSymv<SymvUpperTag>(space, alpha, A, x, beta, y);
+    if constexpr (Hermitian) {
+      if (isUpper) {
+	twoLevelSymv<HemvUpperTag>(space, alpha, A, x, beta, y);
+      } else {
+	twoLevelSymv<HemvLowerTag>(space, alpha, A, x, beta, y);
+      }
     } else {
-      twoLevelSymv<SymvLowerTag>(space, alpha, A, x, beta, y);
+      if (isUpper) {
+	twoLevelSymv<SymvUpperTag>(space, alpha, A, x, beta, y);
+      } else {
+	twoLevelSymv<SymvLowerTag>(space, alpha, A, x, beta, y);
+      }
     }
   } else {
-    if (isUpper) {
-      singleLevelSymv<SymvUpperTag>(space, alpha, A, x, beta, y);
+    if constexpr (Hermitian) {
+      if (isUpper) {
+	singleLevelSymv<HemvUpperTag>(space, alpha, A, x, beta, y);
+      } else {
+	singleLevelSymv<HemvLowerTag>(space, alpha, A, x, beta, y);
+      }
     } else {
-      singleLevelSymv<SymvLowerTag>(space, alpha, A, x, beta, y);
+      if (isUpper) {
+	singleLevelSymv<SymvUpperTag>(space, alpha, A, x, beta, y);
+      } else {
+	singleLevelSymv<SymvLowerTag>(space, alpha, A, x, beta, y);
+      }
     }
   }
 }
